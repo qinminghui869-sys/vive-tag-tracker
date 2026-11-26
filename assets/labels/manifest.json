@@ -1,19 +1,24 @@
 {
   "schema_version": 1,
-  "config_sha256": "c57d1bf1377ff8ff03956a7589042c3cc59e59d82af73e2b8f9927085f95f6c5",
+  "config_sha256": "4b088990407478362868f20e165635af9aaa4f507e61b7bce24808adf05781e5",
+  "top_patch_mm": [
+    50,
+    40
+  ],
+  "minimum_edge_clearance_mm": 2.0,
   "tags": [
     {
       "id": 0,
       "side": "left",
-      "black_size_mm": 22.0,
-      "cut_size_mm": 27.5,
+      "black_size_mm": 28.0,
+      "cut_size_mm": 35.0,
       "png": "left_id0.png"
     },
     {
       "id": 5,
       "side": "right",
-      "black_size_mm": 22.0,
-      "cut_size_mm": 27.5,
+      "black_size_mm": 28.0,
+      "cut_size_mm": 35.0,
       "png": "right_id5.png"
     }
   ],

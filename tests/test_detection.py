@@ -24,7 +24,7 @@ def fixture():
     tags = {
         0: {
             "corners_device_m": measured_corners(
-                0.022, [0.01, 0.01365, -0.005], rotation[:, 0], rotation[:, 1]
+                0.028, [0.01, 0.01365, -0.005], rotation[:, 0], rotation[:, 1]
             )
         }
     }

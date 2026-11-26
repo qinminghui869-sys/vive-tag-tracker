@@ -33,10 +33,10 @@ def fixture(tmp_path):
         if tag["id"] in [0, 5]:
             tag.update(
                 enabled=True,
-                black_size_m=0.022,
+                black_size_m=0.028,
                 measured=True,
                 fit_verified=True,
-                corners_device_m=measured_corners(0.022, [0, 0, 0], [1, 0, 0], [0, 1, 0]),
+                corners_device_m=measured_corners(0.028, [0, 0, 0], [1, 0, 0], [0, 1, 0]),
             )
     ts = np.arange(30) / 30
     values = {c: np.zeros(30, dtype=np.float32) for c in ["x", "y", "z", "roll", "pitch", "yaw"]}

@@ -16,9 +16,9 @@
     },
     "top_patch_mm": [
       50,
-      30
+      40
     ],
-    "edge_clearance_mm": 1.0
+    "edge_clearance_mm": 2.0
   },
   "pose": {
     "sequence": "xyz",
@@ -50,7 +50,7 @@
       "id": 0,
       "side": "left",
       "enabled": false,
-      "black_size_m": 0.022,
+      "black_size_m": 0.028,
       "corners_device_m": null,
       "measured": false,
       "fit_verified": false
@@ -59,7 +59,7 @@
       "id": 5,
       "side": "right",
       "enabled": false,
-      "black_size_m": 0.022,
+      "black_size_m": 0.028,
       "corners_device_m": null,
       "measured": false,
       "fit_verified": false

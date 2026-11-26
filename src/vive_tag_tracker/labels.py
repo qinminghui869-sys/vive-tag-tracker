@@ -79,7 +79,7 @@ def generate(config, output):
         draw_tag(pdf, tag["id"], size, 40, 175)
         pdf.setFont("Helvetica", 10)
         pdf.drawString(
-            40 * mm, 164 * mm, "Cut at the corner marks. Printed top faces upward on this page."
+            40 * mm, 164 * mm, "Cut at the marks. Mount the printed top edge toward the fingers."
         )
         pdf.setFont("Helvetica-Bold", 12)
         pdf.drawString(20 * mm, 140 * mm, "PLACEMENT")
@@ -128,6 +128,8 @@ def generate(config, output):
         {
             "schema_version": 1,
             "config_sha256": signature(config),
+            "top_patch_mm": list(config["device"]["top_patch_mm"]),
+            "minimum_edge_clearance_mm": config["device"]["edge_clearance_mm"],
             "tags": manifest,
             "png_note": "1000 px includes the white border; use the PDF for physical print scale",
         },
