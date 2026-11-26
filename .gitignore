@@ -1,0 +1,25 @@
+# Runtime data and local installation measurements
+/output/
+/local-artifacts/
+/configs/local*.json
+/configs/calibrated*.json
+*.parquet
+*.mp4
+*.rrd
+*.csv
+
+# Python and development tools
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+.env
+.env.*
+.DS_Store

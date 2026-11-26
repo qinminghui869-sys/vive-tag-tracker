@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "config_sha256": "c57d1bf1377ff8ff03956a7589042c3cc59e59d82af73e2b8f9927085f95f6c5",
+  "tags": [
+    {
+      "id": 0,
+      "side": "left",
+      "black_size_mm": 22.0,
+      "cut_size_mm": 27.5,
+      "png": "left_id0.png"
+    },
+    {
+      "id": 5,
+      "side": "right",
+      "black_size_mm": 22.0,
+      "cut_size_mm": 27.5,
+      "png": "right_id5.png"
+    }
+  ],
+  "png_note": "1000 px includes the white border; use the PDF for physical print scale"
+}

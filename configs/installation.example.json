@@ -1,0 +1,85 @@
+{
+  "schema_version": 2,
+  "installation_id": "unmeasured",
+  "device": {
+    "model": "VIVE Ultimate Tracker",
+    "dimensions_lwt_mm": [
+      77,
+      58.6,
+      27.3
+    ],
+    "origin": "housing_bounding_box_center_excluding_removable_base",
+    "axes": {
+      "x": "left_right_handed",
+      "y": "away_from_hand",
+      "z": "toward_fingers"
+    },
+    "top_patch_mm": [
+      50,
+      30
+    ],
+    "edge_clearance_mm": 1.0
+  },
+  "pose": {
+    "sequence": "xyz",
+    "degrees": true,
+    "verified": false
+  },
+  "camera": {
+    "feature": "observation.images.headband_left_rgb_rectified",
+    "T_head_camera": null,
+    "verified": false,
+    "time_offset_s": 0.0
+  },
+  "devices": {
+    "left": {
+      "B_source_device": null,
+      "calibration_verified": false,
+      "tag_time_offset_s": 0.0,
+      "reset_timestamps_s": []
+    },
+    "right": {
+      "B_source_device": null,
+      "calibration_verified": false,
+      "tag_time_offset_s": 0.0,
+      "reset_timestamps_s": []
+    }
+  },
+  "tags": [
+    {
+      "id": 0,
+      "side": "left",
+      "enabled": false,
+      "black_size_m": 0.022,
+      "corners_device_m": null,
+      "measured": false,
+      "fit_verified": false
+    },
+    {
+      "id": 5,
+      "side": "right",
+      "enabled": false,
+      "black_size_m": 0.022,
+      "corners_device_m": null,
+      "measured": false,
+      "fit_verified": false
+    }
+  ],
+  "thresholds": {
+    "max_reprojection_px": 2.0,
+    "ambiguity_margin_px": 0.5,
+    "min_tag_edge_px": 16.0,
+    "temporal_rotation_deg": 35.0,
+    "temporal_translation_m": 0.15,
+    "temporal_max_dt_s": 0.15,
+    "anchor_min_frames": 3,
+    "anchor_window_s": 0.15,
+    "anchor_max_scatter_m": 0.025,
+    "anchor_max_scatter_deg": 8.0,
+    "normal_gap_s": 0.05,
+    "max_extrapolation_s": 0.5,
+    "reset_translation_m": 0.3,
+    "reset_rotation_deg": 90.0,
+    "reset_check_dt_s": 0.1
+  }
+}
