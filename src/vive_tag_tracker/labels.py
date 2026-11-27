@@ -4,12 +4,46 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 
 from .config import save_json, signature, validate
+
+CJK = "DroidSansFallback"
+SIDE_TEXT = {"left": "左手", "right": "右手"}
+TEXT_STRIP_MM = 10.0
+PNG_PIXELS_PER_MM = 12
+FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DroidSansFallback-subset.ttf"
+
+
+def register_cjk():
+    if CJK in pdfmetrics.getRegisteredFontNames():
+        return
+    pdfmetrics.registerFont(TTFont(CJK, str(FONT_PATH)))
+
+
+def draw_text(pdf, x, y, text, size):
+    """Draw one line. Chinese uses the embedded face; Latin stays in Helvetica."""
+    cursor = x * mm
+    for cjk, chunk in text_runs(text):
+        pdf.setFont(CJK if cjk else "Helvetica", size)
+        pdf.drawString(cursor, y * mm, chunk)
+        cursor += pdf.stringWidth(chunk)
+
+
+def text_runs(text):
+    runs = []
+    for char in text:
+        cjk = ord(char) > 127 and char != "×"
+        if runs and runs[-1][0] == cjk:
+            runs[-1][1].append(char)
+        else:
+            runs.append([cjk, [char]])
+    return [(cjk, "".join(chars)) for cjk, chars in runs]
 
 
 def cells(tag_id):
@@ -17,9 +51,36 @@ def cells(tag_id):
     return cv2.aruco.generateImageMarker(dictionary, tag_id, 8)
 
 
-def png(tag_id, path):
-    grid = np.pad(cells(tag_id), 1, constant_values=255)
-    Image.fromarray(np.repeat(np.repeat(grid, 100, axis=0), 100, axis=1)).save(path)
+def sticker_size(tag):
+    outer = tag["black_size_m"] * 1250
+    return outer + TEXT_STRIP_MM, outer
+
+
+def png(tag, path):
+    width, height = sticker_size(tag)
+    scale = PNG_PIXELS_PER_MM
+    image = Image.new("L", (round(width * scale), round(height * scale)), 255)
+    grid = np.pad(cells(tag["id"]), 1, constant_values=255)
+    code = Image.fromarray(grid).resize(
+        (round(height * scale), round(height * scale)), Image.Resampling.NEAREST
+    )
+    image.paste(code, (0, 0))
+    draw = ImageDraw.Draw(image)
+    center = (height + TEXT_STRIP_MM / 2) * scale
+    for text, y, size in [
+        (SIDE_TEXT[tag["side"]][0], height * 0.58, 6),
+        (str(tag["id"]), height * 0.35, 2.8),
+    ]:
+        font = (
+            ImageFont.truetype(str(FONT_PATH), round(size * scale))
+            if not text.isascii()
+            else ImageFont.load_default(size=round(size * scale))
+        )
+        bounds = draw.textbbox((0, 0), text, font=font)
+        x = center - (bounds[2] - bounds[0]) / 2 - bounds[0]
+        top = (height - y) * scale - (bounds[3] - bounds[1]) / 2 - bounds[1]
+        draw.text((round(x), round(top)), text, font=font, fill=0)
+    image.save(path, dpi=(scale * 25.4, scale * 25.4))
 
 
 def draw_tag(pdf, tag_id, size, x, y):
@@ -40,98 +101,121 @@ def draw_tag(pdf, tag_id, size, x, y):
                     fill=1,
                     stroke=0,
                 )
-    pdf.setStrokeColorRGB(0.5, 0.5, 0.5)
-    pdf.setLineWidth(0.3)
-    for px, py in [(x, y), (x + outer, y), (x, y + outer), (x + outer, y + outer)]:
-        sx = -1 if px == x else 1
-        sy = -1 if py == y else 1
-        pdf.line((px + sx * 0.5) * mm, py * mm, (px + sx * 2) * mm, py * mm)
-        pdf.line(px * mm, (py + sy * 0.5) * mm, px * mm, (py + sy * 2) * mm)
+
+
+def draw_sticker(pdf, tag, x, y, crop_marks=False):
+    width, height = sticker_size(tag)
+    draw_tag(pdf, tag["id"], tag["black_size_m"] * 1000, x, y)
+    center = (x + height + TEXT_STRIP_MM / 2) * mm
+    for text, cy, size in [
+        (SIDE_TEXT[tag["side"]][0], height * 0.58, 6),
+        (str(tag["id"]), height * 0.35, 2.8),
+    ]:
+        face = CJK if not text.isascii() else "Helvetica"
+        pdf.setFont(face, size * mm)
+        ascent, descent = pdfmetrics.getAscentDescent(face, size * mm)
+        baseline = (y + cy) * mm - (ascent + descent) / 2
+        pdf.drawCentredString(center, baseline, text)
+    if crop_marks:
+        pdf.setStrokeColorRGB(0.5, 0.5, 0.5)
+        pdf.setLineWidth(0.3)
+        for px, py in [(x, y), (x + width, y), (x, y + height), (x + width, y + height)]:
+            sx, sy = (-1 if px == x else 1), (-1 if py == y else 1)
+            pdf.line((px + sx * 0.5) * mm, py * mm, (px + sx * 2) * mm, py * mm)
+            pdf.line(px * mm, (py + sy * 0.5) * mm, px * mm, (py + sy * 2) * mm)
 
 
 def generate(config, output):
     """Generate two top tags. Printing does not require a calibrated camera."""
     validate(config)
+    register_cjk()
+    patch = np.asarray(config["device"]["top_patch_mm"])
+    margin = config["device"]["edge_clearance_mm"]
+    for tag in config["tags"]:
+        if np.any(np.asarray(sticker_size(tag)) + 2 * margin > patch + 1e-6):
+            raise ValueError("Sticker including side text and clearance exceeds top patch")
     output = Path(output)
     if output.exists():
         raise ValueError("Label output exists; choose an empty directory")
     output.mkdir(parents=True)
     pdf = canvas.Canvas(str(output / "labels.pdf"), pagesize=A4, invariant=1)
-    pdf.setTitle("VIVE Tag Tracker - Top Labels")
+    pdf.setTitle("VIVE Tag Tracker - 顶部标签")
     pdf.setAuthor("VIVE Tag Tracker")
+    printer = canvas.Canvas(str(output / "labels-print.pdf"), invariant=1)
+    printer.setTitle("VIVE Tag Tracker - 单张贴纸")
+    printer.setAuthor("VIVE Tag Tracker")
     manifest = []
     width, height = config["device"]["top_patch_mm"]
     for index, tag in enumerate(config["tags"]):
         size = tag["black_size_m"] * 1000
         outer = size * 1.25
+        sticker_width, sticker_height = sticker_size(tag)
+        long_clearance = (width - sticker_width) / 2
+        short_clearance = (height - sticker_height) / 2
         pdf.setFont("Helvetica-Bold", 20)
         pdf.drawString(20 * mm, 275 * mm, "VIVE TAG TRACKER")
-        pdf.setFont("Helvetica-Bold", 14)
-        pdf.drawString(20 * mm, 260 * mm, f"{tag['side'].upper()} DEVICE / TOP / ID {tag['id']}")
-        pdf.setFont("Helvetica", 11)
+        draw_text(pdf, 20, 260, f"{SIDE_TEXT[tag['side']]}设备 / 顶面 / ID {tag['id']}", 14)
         lines = [
-            f"Black square: {size:g} mm. Cut square including white border: {outer:g} mm.",
-            "Print at 100% / actual size. Check the 50 mm ruler before cutting.",
-            "Keep the full white border. Mount one label per device.",
+            f"黑框边长：{size:g} mm。贴纸尺寸：{sticker_width:g} × {sticker_height:g} mm。",
+            "按 100% / 实际大小打印。裁切前核对 50 mm 标尺。",
+            "完整保留白边。每台设备只贴一张标签。",
         ]
         for offset, text in enumerate(lines):
-            pdf.drawString(20 * mm, (246 - offset * 7) * mm, text)
-        draw_tag(pdf, tag["id"], size, 40, 175)
-        pdf.setFont("Helvetica", 10)
-        pdf.drawString(
-            40 * mm, 164 * mm, "Cut at the marks. Mount the printed top edge toward the fingers."
-        )
-        pdf.setFont("Helvetica-Bold", 12)
-        pdf.drawString(20 * mm, 140 * mm, "PLACEMENT")
-        pdf.setFont("Helvetica", 10)
-        pdf.drawString(
-            20 * mm, 130 * mm, f"Centre on the {width:g} x {height:g} mm flat top patch."
-        )
-        pdf.drawString(
-            20 * mm,
-            123 * mm,
-            "The patch centre is not the device origin; measure the mounting transform.",
-        )
+            draw_text(pdf, 20, 246 - offset * 7, text, 11)
+        draw_sticker(pdf, tag, 40, 175, crop_marks=True)
+        draw_text(pdf, 40, 164, "沿标记裁切。打印页的上边缘朝向手指。", 10)
+        draw_text(pdf, 20, 140, "贴放位置", 12)
+        draw_text(pdf, 20, 130, f"居中贴在 {width:g} × {height:g} mm 的顶部平坦区域。", 10)
+        draw_text(pdf, 20, 123, "平坦区域中心不是设备原点，须测量安装变换。", 10)
         pdf.setStrokeColorRGB(0.5, 0.5, 0.5)
         pdf.rect(35 * mm, 75 * mm, width * mm, height * mm, fill=0)
         pdf.rect(
-            (35 + (width - outer) / 2) * mm,
-            (75 + (height - outer) / 2) * mm,
-            outer * mm,
-            outer * mm,
+            (35 + long_clearance) * mm,
+            (75 + short_clearance) * mm,
+            sticker_width * mm,
+            sticker_height * mm,
             fill=0,
         )
-        pdf.drawString(100 * mm, 95 * mm, f"Long-edge clearance: {(width - outer) / 2:g} mm each")
-        pdf.drawString(100 * mm, 87 * mm, f"Short-edge clearance: {(height - outer) / 2:g} mm each")
-        pdf.drawString(100 * mm, 79 * mm, "Outline guide only; not a second tag.")
+        draw_text(pdf, 100, 95, f"长边两侧边距：各 {long_clearance:g} mm", 10)
+        draw_text(pdf, 100, 87, f"短边两侧边距：各 {short_clearance:g} mm", 10)
+        draw_text(pdf, 100, 79, "仅为轮廓示意，不是第二张标签。", 10)
         pdf.setStrokeColorRGB(0, 0, 0)
         pdf.line(25 * mm, 40 * mm, 75 * mm, 40 * mm)
         for tick in range(0, 51, 10):
             pdf.line((25 + tick) * mm, 38 * mm, (25 + tick) * mm, 42 * mm)
-        pdf.drawString(25 * mm, 31 * mm, "This ruler must measure 50 mm.")
+        draw_text(pdf, 25, 31, "此标尺量出来必须为 50 mm。", 10)
+        pdf.setFont("Helvetica", 10)
         pdf.drawRightString(190 * mm, 16 * mm, f"{index + 1} / 2")
         pdf.showPage()
         filename = f"{tag['side']}_id{tag['id']}.png"
-        png(tag["id"], output / filename)
+        png(tag, output / filename)
+        printer.setPageSize((sticker_width * mm, sticker_height * mm))
+        draw_sticker(printer, tag, 0, 0)
+        printer.showPage()
         manifest.append(
             {
                 "id": tag["id"],
                 "side": tag["side"],
                 "black_size_mm": size,
-                "cut_size_mm": outer,
+                "tag_outer_size_mm": outer,
+                "sticker_size_mm": [sticker_width, sticker_height],
+                "side_text": SIDE_TEXT[tag["side"]][0],
                 "png": filename,
             }
         )
     pdf.save()
+    printer.save()
     save_json(
         output / "manifest.json",
         {
-            "schema_version": 1,
+            "schema_version": 2,
             "config_sha256": signature(config),
             "top_patch_mm": list(config["device"]["top_patch_mm"]),
             "minimum_edge_clearance_mm": config["device"]["edge_clearance_mm"],
             "tags": manifest,
-            "png_note": "1000 px includes the white border; use the PDF for physical print scale",
+            "png_pixels_per_mm": PNG_PIXELS_PER_MM,
+            "print_pdf": "labels-print.pdf",
+            "png_note": "Full sticker including text; set print size to sticker_size_mm without cropping",
         },
     )
     return {"output": str(output.resolve()), "pages": 2}

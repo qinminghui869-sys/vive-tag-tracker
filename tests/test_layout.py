@@ -12,7 +12,9 @@ def test_two_top_labels_only(tmp_path):
     assert result["pages"] == 2
     manifest = json.loads((tmp_path / "labels/manifest.json").read_text())
     assert [(tag["side"], tag["id"]) for tag in manifest["tags"]] == [("left", 0), ("right", 5)]
-    assert all(tag["black_size_mm"] == 28 and tag["cut_size_mm"] == 35 for tag in manifest["tags"])
+    assert all(
+        tag["black_size_mm"] == 28 and tag["tag_outer_size_mm"] == 35 for tag in manifest["tags"]
+    )
     assert {p.name for p in (tmp_path / "labels").glob("*.png")} == {
         "left_id0.png",
         "right_id5.png",
@@ -70,7 +72,7 @@ def test_installation_example_matches_current_defaults():
         assert printed["id"] == tag["id"]
         assert printed["side"] == tag["side"]
         assert printed["black_size_mm"] == pytest.approx(tag["black_size_m"] * 1000)
-        assert printed["cut_size_mm"] == pytest.approx(tag["black_size_m"] * 1250)
+        assert printed["tag_outer_size_mm"] == pytest.approx(tag["black_size_m"] * 1250)
 
 
 def test_each_tag_uses_its_measured_print_size(tmp_path):
@@ -80,4 +82,41 @@ def test_each_tag_uses_its_measured_print_size(tmp_path):
     generate(config, tmp_path / "labels")
     manifest = json.loads((tmp_path / "labels/manifest.json").read_text())
     assert [tag["black_size_mm"] for tag in manifest["tags"]] == pytest.approx([27.8, 28.2])
-    assert [tag["cut_size_mm"] for tag in manifest["tags"]] == pytest.approx([34.75, 35.25])
+    assert [tag["tag_outer_size_mm"] for tag in manifest["tags"]] == pytest.approx([34.75, 35.25])
+
+
+def test_text_stickers_decode_and_preserve_white_border(tmp_path):
+    import cv2
+    import numpy as np
+    from PIL import Image
+
+    from vive_tag_tracker.detection import detector
+    from vive_tag_tracker.labels import PNG_PIXELS_PER_MM, cells
+
+    generate(template(), tmp_path / "labels")
+    for side, tag_id in [("left", 0), ("right", 5)]:
+        image = Image.open(tmp_path / "labels" / f"{side}_id{tag_id}.png")
+        assert image.size == (540, 420)
+        assert image.info["dpi"][0] == pytest.approx(PNG_PIXELS_PER_MM * 25.4, abs=0.02)
+        pixels = np.array(image)
+        expected = np.repeat(
+            np.repeat(np.pad(cells(tag_id), 1, constant_values=255), 42, axis=0), 42, axis=1
+        )
+        np.testing.assert_array_equal(pixels[:, :420], expected)
+        assert np.any(pixels[:, 420:] < 128)
+        for factor in [1, 0.5, 0.25]:
+            resized = cv2.resize(pixels, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
+            for rotation in range(4):
+                _, ids, _ = detector().detectMarkers(
+                    np.ascontiguousarray(np.rot90(resized, rotation))
+                )
+                assert ids is not None and ids.ravel().tolist() == [tag_id]
+
+
+def test_text_strip_must_fit_before_output_is_created(tmp_path):
+    config = template()
+    config["device"]["top_patch_mm"] = [40, 40]
+    validate(config)  # The tag alone fits, but the whole sticker does not.
+    with pytest.raises(ValueError, match="side text"):
+        generate(config, tmp_path / "labels")
+    assert not (tmp_path / "labels").exists()

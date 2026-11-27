@@ -3,4 +3,5 @@ recursive-include tests *.py
 recursive-include docs *.md
 recursive-include configs *.example.json
 recursive-include assets/labels *.pdf *.png *.json
+recursive-include src/vive_tag_tracker/fonts *
 recursive-include ci *.yml

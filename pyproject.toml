@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vive-tag-tracker"
-version = "0.1.1"
+version = "0.1.2"
 description = "Top-mounted AprilTag calibration and offline VIVE trajectory correction"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,7 @@ dependencies = [
   "pyarrow>=12,<24",
   "PyYAML>=6,<7",
   "reportlab>=4,<5",
-  "Pillow>=10,<13",
+  "Pillow>=10.1,<13",
 ]
 
 [project.optional-dependencies]
@@ -33,6 +33,9 @@ Issues = "https://github.com/qinminghui869-sys/vive-tag-tracker/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+vive_tag_tracker = ["fonts/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

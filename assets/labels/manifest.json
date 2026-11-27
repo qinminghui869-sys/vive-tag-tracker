@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "config_sha256": "4b088990407478362868f20e165635af9aaa4f507e61b7bce24808adf05781e5",
   "top_patch_mm": [
     50,
@@ -11,16 +11,28 @@
       "id": 0,
       "side": "left",
       "black_size_mm": 28.0,
-      "cut_size_mm": 35.0,
+      "tag_outer_size_mm": 35.0,
+      "sticker_size_mm": [
+        45.0,
+        35.0
+      ],
+      "side_text": "左",
       "png": "left_id0.png"
     },
     {
       "id": 5,
       "side": "right",
       "black_size_mm": 28.0,
-      "cut_size_mm": 35.0,
+      "tag_outer_size_mm": 35.0,
+      "sticker_size_mm": [
+        45.0,
+        35.0
+      ],
+      "side_text": "右",
       "png": "right_id5.png"
     }
   ],
-  "png_note": "1000 px includes the white border; use the PDF for physical print scale"
+  "png_pixels_per_mm": 12,
+  "print_pdf": "labels-print.pdf",
+  "png_note": "Full sticker including text; set print size to sticker_size_mm without cropping"
 }
