@@ -5,7 +5,7 @@
     50,
     40
   ],
-  "minimum_edge_clearance_mm": 2.0,
+  "minimum_content_margin_mm": 2.0,
   "tags": [
     {
       "id": 0,
@@ -13,8 +13,12 @@
       "black_size_mm": 28.0,
       "tag_outer_size_mm": 35.0,
       "sticker_size_mm": [
-        45.0,
-        35.0
+        50.0,
+        40.0
+      ],
+      "tag_outer_origin_mm": [
+        2.5,
+        2.5
       ],
       "side_text": "左",
       "png": "left_id0.png"
@@ -25,8 +29,12 @@
       "black_size_mm": 28.0,
       "tag_outer_size_mm": 35.0,
       "sticker_size_mm": [
-        45.0,
-        35.0
+        50.0,
+        40.0
+      ],
+      "tag_outer_origin_mm": [
+        2.5,
+        2.5
       ],
       "side_text": "右",
       "png": "right_id5.png"

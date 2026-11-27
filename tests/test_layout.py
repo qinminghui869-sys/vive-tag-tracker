@@ -67,7 +67,7 @@ def test_installation_example_matches_current_defaults():
     manifest = json.loads((root / "assets/labels/manifest.json").read_text())
     assert manifest["config_sha256"] == signature(config)
     assert manifest["top_patch_mm"] == [50, 40]
-    assert manifest["minimum_edge_clearance_mm"] == 2
+    assert manifest["minimum_content_margin_mm"] == 2
     for tag, printed in zip(config["tags"], manifest["tags"]):
         assert printed["id"] == tag["id"]
         assert printed["side"] == tag["side"]
@@ -96,14 +96,16 @@ def test_text_stickers_decode_and_preserve_white_border(tmp_path):
     generate(template(), tmp_path / "labels")
     for side, tag_id in [("left", 0), ("right", 5)]:
         image = Image.open(tmp_path / "labels" / f"{side}_id{tag_id}.png")
-        assert image.size == (540, 420)
+        assert image.size == (600, 480)
         assert image.info["dpi"][0] == pytest.approx(PNG_PIXELS_PER_MM * 25.4, abs=0.02)
         pixels = np.array(image)
         expected = np.repeat(
             np.repeat(np.pad(cells(tag_id), 1, constant_values=255), 42, axis=0), 42, axis=1
         )
-        np.testing.assert_array_equal(pixels[:, :420], expected)
-        assert np.any(pixels[:, 420:] < 128)
+        np.testing.assert_array_equal(pixels[30:450, 30:450], expected)
+        assert np.any(pixels[:, 450:] < 128)
+        assert np.all(pixels[:30] == 255) and np.all(pixels[-30:] == 255)
+        assert np.all(pixels[:, :30] == 255) and np.all(pixels[:, -30:] == 255)
         for factor in [1, 0.5, 0.25]:
             resized = cv2.resize(pixels, None, fx=factor, fy=factor, interpolation=cv2.INTER_AREA)
             for rotation in range(4):

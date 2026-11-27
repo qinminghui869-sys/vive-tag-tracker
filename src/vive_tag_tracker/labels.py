@@ -16,6 +16,7 @@ from .config import save_json, signature, validate
 CJK = "DroidSansFallback"
 SIDE_TEXT = {"left": "左手", "right": "右手"}
 TEXT_STRIP_MM = 10.0
+STICKER_SIZE_MM = (50.0, 40.0)
 PNG_PIXELS_PER_MM = 12
 FONT_PATH = Path(__file__).resolve().parent / "fonts" / "DroidSansFallback-subset.ttf"
 
@@ -51,25 +52,28 @@ def cells(tag_id):
     return cv2.aruco.generateImageMarker(dictionary, tag_id, 8)
 
 
-def sticker_size(tag):
+def content_origin(tag):
     outer = tag["black_size_m"] * 1250
-    return outer + TEXT_STRIP_MM, outer
+    width, height = STICKER_SIZE_MM
+    return (width - outer - TEXT_STRIP_MM) / 2, (height - outer) / 2
 
 
 def png(tag, path):
-    width, height = sticker_size(tag)
+    width, height = STICKER_SIZE_MM
+    outer = tag["black_size_m"] * 1250
+    offset_x, offset_y = content_origin(tag)
     scale = PNG_PIXELS_PER_MM
     image = Image.new("L", (round(width * scale), round(height * scale)), 255)
     grid = np.pad(cells(tag["id"]), 1, constant_values=255)
     code = Image.fromarray(grid).resize(
-        (round(height * scale), round(height * scale)), Image.Resampling.NEAREST
+        (round(outer * scale), round(outer * scale)), Image.Resampling.NEAREST
     )
-    image.paste(code, (0, 0))
+    image.paste(code, (round(offset_x * scale), round(offset_y * scale)))
     draw = ImageDraw.Draw(image)
-    center = (height + TEXT_STRIP_MM / 2) * scale
+    center = (offset_x + outer + TEXT_STRIP_MM / 2) * scale
     for text, y, size in [
-        (SIDE_TEXT[tag["side"]][0], height * 0.58, 6),
-        (str(tag["id"]), height * 0.35, 2.8),
+        (SIDE_TEXT[tag["side"]][0], offset_y + outer * 0.58, 6),
+        (str(tag["id"]), offset_y + outer * 0.35, 2.8),
     ]:
         font = (
             ImageFont.truetype(str(FONT_PATH), round(size * scale))
@@ -104,12 +108,14 @@ def draw_tag(pdf, tag_id, size, x, y):
 
 
 def draw_sticker(pdf, tag, x, y, crop_marks=False):
-    width, height = sticker_size(tag)
-    draw_tag(pdf, tag["id"], tag["black_size_m"] * 1000, x, y)
-    center = (x + height + TEXT_STRIP_MM / 2) * mm
+    width, height = STICKER_SIZE_MM
+    outer = tag["black_size_m"] * 1250
+    offset_x, offset_y = content_origin(tag)
+    draw_tag(pdf, tag["id"], tag["black_size_m"] * 1000, x + offset_x, y + offset_y)
+    center = (x + offset_x + outer + TEXT_STRIP_MM / 2) * mm
     for text, cy, size in [
-        (SIDE_TEXT[tag["side"]][0], height * 0.58, 6),
-        (str(tag["id"]), height * 0.35, 2.8),
+        (SIDE_TEXT[tag["side"]][0], offset_y + outer * 0.58, 6),
+        (str(tag["id"]), offset_y + outer * 0.35, 2.8),
     ]:
         face = CJK if not text.isascii() else "Helvetica"
         pdf.setFont(face, size * mm)
@@ -132,7 +138,10 @@ def generate(config, output):
     patch = np.asarray(config["device"]["top_patch_mm"])
     margin = config["device"]["edge_clearance_mm"]
     for tag in config["tags"]:
-        if np.any(np.asarray(sticker_size(tag)) + 2 * margin > patch + 1e-6):
+        if (
+            np.any(np.asarray(STICKER_SIZE_MM) > patch + 1e-6)
+            or min(content_origin(tag)) < margin - 1e-6
+        ):
             raise ValueError("Sticker including side text and clearance exceeds top patch")
     output = Path(output)
     if output.exists():
@@ -149,7 +158,7 @@ def generate(config, output):
     for index, tag in enumerate(config["tags"]):
         size = tag["black_size_m"] * 1000
         outer = size * 1.25
-        sticker_width, sticker_height = sticker_size(tag)
+        sticker_width, sticker_height = STICKER_SIZE_MM
         long_clearance = (width - sticker_width) / 2
         short_clearance = (height - sticker_height) / 2
         pdf.setFont("Helvetica-Bold", 20)
@@ -199,6 +208,7 @@ def generate(config, output):
                 "black_size_mm": size,
                 "tag_outer_size_mm": outer,
                 "sticker_size_mm": [sticker_width, sticker_height],
+                "tag_outer_origin_mm": list(content_origin(tag)),
                 "side_text": SIDE_TEXT[tag["side"]][0],
                 "png": filename,
             }
@@ -211,7 +221,7 @@ def generate(config, output):
             "schema_version": 2,
             "config_sha256": signature(config),
             "top_patch_mm": list(config["device"]["top_patch_mm"]),
-            "minimum_edge_clearance_mm": config["device"]["edge_clearance_mm"],
+            "minimum_content_margin_mm": config["device"]["edge_clearance_mm"],
             "tags": manifest,
             "png_pixels_per_mm": PNG_PIXELS_PER_MM,
             "print_pdf": "labels-print.pdf",
