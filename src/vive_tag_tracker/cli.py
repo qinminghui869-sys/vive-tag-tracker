@@ -12,7 +12,7 @@ def read(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Top-tag calibration and offline VIVE trajectory correction"
+        description="Top-tag calibration, VIVE trajectory correction, and 3D hand RGB overlay"
     )
     from . import __version__
 
@@ -60,6 +60,34 @@ def main(argv=None):
     p.add_argument("--out", required=True)
     p.add_argument("--max-frames", type=int)
     p.add_argument("--no-rrd", action="store_true")
+
+    p = sub.add_parser(
+        "fit-hands", help="Fit full-video 3D MANUS hands onto fisheye RGB via AprilTag + VIVE"
+    )
+    p.add_argument("dataset", help="Path to an L3 episode dataset root")
+    p.add_argument("--out", required=True, help="Output directory")
+    p.add_argument("--detections", help="Optional precomputed detections.json")
+    p.add_argument("--dy-mm", type=float, default=90.0, help="Vertical -Y shift from Tag O to bone")
+    p.add_argument(
+        "--d-mcp-mm", type=float, default=35.0, help="Distance behind Middle_MCP to VIVE anchor"
+    )
+    p.add_argument(
+        "--norm-mid-mm", type=float, default=80.0, help="Canonical gloved middle-finger length (mm)"
+    )
+    p.add_argument("--ffmpeg-threads", type=int, default=4)
+
+    p = sub.add_parser(
+        "fit-hands-batch", help="Batch-fit multiple L3 episodes in parallel with universal extrinsic"
+    )
+    p.add_argument("datasets", nargs="+", help="Paths to L3 episode dataset roots")
+    p.add_argument("--out", required=True, help="Output root directory")
+    p.add_argument("--detections-root", help="Optional root holding apriltag_test_<ep>/detections.json")
+    p.add_argument("--dy-mm", type=float, default=90.0)
+    p.add_argument("--d-mcp-mm", type=float, default=35.0)
+    p.add_argument("--norm-mid-mm", type=float, default=80.0)
+    p.add_argument("--workers", type=int, default=4)
+    p.add_argument("--ffmpeg-threads", type=int, default=4)
+
     args = parser.parse_args(argv)
     try:
         command = args.command
@@ -112,6 +140,27 @@ def main(argv=None):
                 read(args.observations) if args.observations else None,
                 args.max_frames,
                 not args.no_rrd,
+            )
+        elif command == "fit-hands":
+            from .hand_overlay import HandExtrinsic, fit_and_overlay
+
+            result = fit_and_overlay(
+                args.dataset,
+                args.out,
+                args.detections,
+                HandExtrinsic(args.dy_mm, args.d_mcp_mm, args.norm_mid_mm),
+                args.ffmpeg_threads,
+            )
+        elif command == "fit-hands-batch":
+            from .hand_overlay import HandExtrinsic, fit_batch
+
+            result = fit_batch(
+                args.datasets,
+                args.out,
+                args.detections_root,
+                HandExtrinsic(args.dy_mm, args.d_mcp_mm, args.norm_mid_mm),
+                args.workers,
+                args.ffmpeg_threads,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False))
         return 0
