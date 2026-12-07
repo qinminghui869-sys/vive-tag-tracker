@@ -39,7 +39,7 @@ vive-tag --help
 # 单条数据运行（自动检测 AprilTag 或通过 --detections 复用已有检测）
 vive-tag fit-hands /path/to/L3-001-episode \
   --out /path/to/output/hand_fit_L3-001 \
-  --dy-mm 90.0 --d-mcp-mm 35.0 --norm-mid-mm 80.0
+  --dy-mm 90.0 --d-mcp-mm 35.0
 
 # 多条数据并行批处理
 vive-tag fit-hands-batch /path/to/ep1 /path/to/ep2 /path/to/ep3 \
@@ -47,13 +47,12 @@ vive-tag fit-hands-batch /path/to/ep1 /path/to/ep2 /path/to/ep3 \
   --workers 4
 ```
 
-### 默认通用外参（跨采集员免单独量尺）
+### 默认通用刚体外参（1:1 保留 MANUS 原始骨架，不做尺度缩放）
 
 | 参数 | 默认值 | 物理含义 |
 | --- | :---: | --- |
 | `--dy-mm` | `90.0` | 顶部 AprilTag 黑框中心上表面沿 `-Y` 垂直下移至中指掌骨轴心的距离 |
 | `--d-mcp-mm` | `35.0` | 中指 MCP 掌指关节（`node11`）沿中指掌骨往手腕后退至 VIVE 垂足的固定距离 |
-| `--norm-mid-mm` | `80.0` | 通用带套中指指骨归一化基准长度（自动消除 MANUS 个体标定膨胀偏差） |
 
 详细几何原理、双人实测推导与输出字段说明见 [docs/hand-fitting.md](docs/hand-fitting.md)。
 

@@ -4,9 +4,9 @@
 
 ![四项实测距离与通用外参物理守恒示意图](images/hand-extrinsic.png)
 
-## 1. 通用外参建模（不依赖个体量尺）
+## 1. 通用刚体外参建模（1:1 保留 MANUS 原始骨架）
 
-基于多采集员（`L3-001` 与 `L3-003`）实测的四个物理距离，提炼出三个跨人守恒的通用参数：
+基于多采集员（`L3-001` 与 `L3-003`）实测的四个物理距离，提炼出两个跨人守恒的刚体外参参数；**全流程仅做刚体旋转与平移，完全不修改 MANUS 原始骨架的骨长与尺寸**：
 
 | 测量项 / 导出量 | L3-001 实测 | L3-003 实测 | 通用参数设置 | 守恒依据 |
 | --- | :---: | :---: | :---: | --- |
@@ -14,15 +14,14 @@
 | ② 佩戴手套后的手掌总厚度 $t_{\text{glove}}$ | `37.0 mm` | `48.0 mm` | — | 与 ① 呈现正负互补抵消 |
 | **导出：纯 Y 轴垂直外参** $\Delta y = h_{\text{ext}} + 0.5\,t_{\text{glove}}$ | `90.5 mm` | `89.0 mm` | **`--dy-mm 90.0`** | 跨人偏差 `< 1.0 mm`（`< 1.7%`） |
 | ④ 中指 MCP 掌指关节 → VIVE 正下方垂足 $d_{\text{mcp}}$ | `35.0 mm` | `35.0 mm` | **`--d-mcp-mm 35.0`** | 由手套指蹼缝线与背侧底座刚性结构决定 |
-| ③ 中指指骨长度（MCP → Tip） | `83.0 mm` | `71.0 mm` | **`--norm-mid-mm 80.0`** | 自动归一化消除 MANUS 标定虚胖（`+18% ~ +61%`） |
+| ③ 中指指骨长度（MCP → Tip，参考测量） | `83.0 mm` | `71.0 mm` | *不缩放* | 直接保留 MANUS 原始 1:1 骨架长度 |
 
 ### 坐标变换公式
 
-对每只手 25 节点 MANUS 骨架 $\boldsymbol{p}_k \in \mathbb{R}^3$（`node00` 为手腕，`node11` 为中指 MCP，`node14` 为中指尖）：
+对每只手原始 25 节点 MANUS 骨架 $\boldsymbol{p}_k \in \mathbb{R}^3$（`node00` 为手腕，`node11` 为中指 MCP）：
 
-1. **自动尺度归一化**：计算单手中指指骨总长 $L_{\text{mid,raw}} = \|\boldsymbol{p}_{12}-\boldsymbol{p}_{11}\| + \|\boldsymbol{p}_{13}-\boldsymbol{p}_{12}\| + \|\boldsymbol{p}_{14}-\boldsymbol{p}_{13}\|$，按 $s = L_{\text{mid,univ}} / L_{\text{mid,raw}}$ 缩放整手骨架。
-2. **解剖学手掌平面对齐**：由中指掌骨方向 $\hat{\boldsymbol{e}}_{\text{fwd}} = \operatorname{unit}(\boldsymbol{p}_{11} - \boldsymbol{p}_0)$ 与刚性掌根连线（`node05` 与 `node20`）构造右手正交基 $R_{\text{palm}} = [\hat{\boldsymbol{e}}_{\text{left}},\,\hat{\boldsymbol{e}}_{\text{up}},\,\hat{\boldsymbol{e}}_{\text{fwd}}]^\top$，消除 MANUS 标定偏航角差异。
-3. **中指掌骨定锚 + 纯 Y 轴下移**：以 $\boldsymbol{p}_{\text{ref}} = \boldsymbol{p}_{11} - d_{\text{mcp}}\,\hat{\boldsymbol{e}}_{\text{fwd}}$ 为锚点，直接平移至 Tag 坐标系正下方 $[0,\,-\Delta y,\,0]^\top$：
+1. **解剖学手掌平面对齐**：由中指掌骨方向 $\hat{\boldsymbol{e}}_{\text{fwd}} = \operatorname{unit}(\boldsymbol{p}_{11} - \boldsymbol{p}_0)$ 与刚性掌根连线（`node05` 与 `node20`）构造右手正交基 $R_{\text{palm}} = [\hat{\boldsymbol{e}}_{\text{left}},\,\hat{\boldsymbol{e}}_{\text{up}},\,\hat{\boldsymbol{e}}_{\text{fwd}}]^\top$，消除 MANUS 标定偏航角差异。
+2. **中指掌骨定锚 + 纯 Y 轴下移**：以 $\boldsymbol{p}_{\text{ref}} = \boldsymbol{p}_{11} - d_{\text{mcp}}\,\hat{\boldsymbol{e}}_{\text{fwd}}$ 为锚点，直接平移至 Tag 坐标系正下方 $[0,\,-\Delta y,\,0]^\top$（纯刚体变换，所有骨长严格保持原值）：
    $$\boldsymbol{p}_{k,\text{tag}} = R_{\text{palm}}(\boldsymbol{p}_k - \boldsymbol{p}_{\text{ref}}) + \begin{bmatrix}0 \\ -\Delta y \\ 0\end{bmatrix}$$
 
 ## 2. 闭环 VIVE 轨迹自标定与整段传播
@@ -39,7 +38,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | `hand_overlay_rgb.mp4` | H.264 编码的左目鱼眼叠加视频，标注双手 25 节点骨架、`-Y` 垂线及 `TAG_OBSERVED` / `VIVE_PROPAGATED` 状态 |
-| `fitted_hand_trajectories.npz` | 逐帧时间戳、相机系左右手 `25 × 3` 坐标、`T_cam_tag` 变换矩阵、状态与自动缩放系数 |
+| `fitted_hand_trajectories.npz` | 逐帧时间戳、相机系左右手 `25 × 3` 坐标（原始 1:1 骨长）、`T_cam_tag` 变换矩阵与状态 |
 | `summary.json` | 有效帧区间、裁剪帧数、通用外参、闭环标定矩阵与位置/旋转残差统计 |
 
 批处理 `fit-hands-batch` 额外在输出根目录生成汇总清单 `batch_manifest.json`。

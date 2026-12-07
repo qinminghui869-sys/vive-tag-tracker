@@ -71,9 +71,6 @@ def main(argv=None):
     p.add_argument(
         "--d-mcp-mm", type=float, default=35.0, help="Distance behind Middle_MCP to VIVE anchor"
     )
-    p.add_argument(
-        "--norm-mid-mm", type=float, default=80.0, help="Canonical gloved middle-finger length (mm)"
-    )
     p.add_argument("--ffmpeg-threads", type=int, default=4)
 
     p = sub.add_parser(
@@ -84,7 +81,6 @@ def main(argv=None):
     p.add_argument("--detections-root", help="Optional root holding apriltag_test_<ep>/detections.json")
     p.add_argument("--dy-mm", type=float, default=90.0)
     p.add_argument("--d-mcp-mm", type=float, default=35.0)
-    p.add_argument("--norm-mid-mm", type=float, default=80.0)
     p.add_argument("--workers", type=int, default=4)
     p.add_argument("--ffmpeg-threads", type=int, default=4)
 
@@ -148,7 +144,7 @@ def main(argv=None):
                 args.dataset,
                 args.out,
                 args.detections,
-                HandExtrinsic(args.dy_mm, args.d_mcp_mm, args.norm_mid_mm),
+                HandExtrinsic(args.dy_mm, args.d_mcp_mm),
                 args.ffmpeg_threads,
             )
         elif command == "fit-hands-batch":
@@ -158,7 +154,7 @@ def main(argv=None):
                 args.datasets,
                 args.out,
                 args.detections_root,
-                HandExtrinsic(args.dy_mm, args.d_mcp_mm, args.norm_mid_mm),
+                HandExtrinsic(args.dy_mm, args.d_mcp_mm),
                 args.workers,
                 args.ffmpeg_threads,
             )

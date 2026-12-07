@@ -34,11 +34,10 @@ DEFAULT_RIGHT_TAG_ID = 5
 
 @dataclass(frozen=True)
 class HandExtrinsic:
-    """Person-independent universal hand-to-tag extrinsic parameters (millimeters)."""
+    """Person-independent rigid hand-to-tag extrinsic parameters (millimeters)."""
 
     dy_mm: float = 90.0
     d_mcp_mm: float = 35.0
-    norm_mid_mm: float = 80.0
 
 
 def project_ds(points_cam: np.ndarray, intrinsics: list[float] | tuple[float, ...]):
@@ -327,20 +326,8 @@ def transform_hand_to_tag(
     is_left: bool,
     extrinsic: HandExtrinsic = HandExtrinsic(),
 ):
-    """Map MANUS (N, 25, 3) hand skeleton into Tag frame via universal extrinsic parameters."""
-    l_mid = (
-        np.linalg.norm(skel_25_raw[:, 12, :] - skel_25_raw[:, 11, :], axis=1)
-        + np.linalg.norm(skel_25_raw[:, 13, :] - skel_25_raw[:, 12, :], axis=1)
-        + np.linalg.norm(skel_25_raw[:, 14, :] - skel_25_raw[:, 13, :], axis=1)
-    )
-    raw_mid_m = float(np.median(l_mid))
-    if extrinsic.norm_mid_mm > 0:
-        scale = (extrinsic.norm_mid_mm / 1000.0) / max(raw_mid_m, 1e-6)
-        skel_25 = skel_25_raw * scale
-    else:
-        scale = 1.0
-        skel_25 = skel_25_raw.copy()
-
+    """Rigidly map MANUS (N, 25, 3) skeleton into Tag frame without modifying bone lengths."""
+    skel_25 = np.asarray(skel_25_raw, dtype=np.float64)
     e_fwd = skel_25[:, 11, :] - skel_25[:, 0, :]
     e_fwd /= np.maximum(np.linalg.norm(e_fwd, axis=1, keepdims=True), 1e-12)
     v_lat = (skel_25[:, 20, :] - skel_25[:, 5, :]) if is_left else (skel_25[:, 5, :] - skel_25[:, 20, :])
@@ -357,7 +344,7 @@ def transform_hand_to_tag(
 
     ref_tag = np.zeros((len(skel_25), 3), dtype=np.float64)
     ref_tag[:, 1] = -dy_m
-    return pts_tag, ref_tag, round(raw_mid_m * 1000.0, 2), round(float(scale), 4)
+    return pts_tag, ref_tag
 
 
 def _put_text(im: np.ndarray, text: str, pos: tuple[int, int], color=(255, 255, 255), scale=0.6):
@@ -512,8 +499,8 @@ def fit_and_overlay(
     fitted_t, fitted_status, fit_metrics = fit_episode_trajectories(
         img_ts, head_s, left_s, right_s, obs_by_tag
     )
-    pts_tag_l, ref_tag_l, raw_mid_l, scale_l = transform_hand_to_tag(skel_all[:, :25, :], True, extrinsic)
-    pts_tag_r, ref_tag_r, raw_mid_r, scale_r = transform_hand_to_tag(skel_all[:, 25:, :], False, extrinsic)
+    pts_tag_l, ref_tag_l = transform_hand_to_tag(skel_all[:, :25, :], True, extrinsic)
+    pts_tag_r, ref_tag_r = transform_hand_to_tag(skel_all[:, 25:, :], False, extrinsic)
 
     pts_cam_l = np.einsum("nij,nkj->nki", fitted_t[0][:, :3, :3], pts_tag_l) + fitted_t[0][:, None, :3, 3]
     pts_cam_r = np.einsum("nij,nkj->nki", fitted_t[5][:, :3, :3], pts_tag_r) + fitted_t[5][:, None, :3, 3]
@@ -525,9 +512,6 @@ def fit_and_overlay(
         timestamp=img_ts,
         d_mcp_mm=extrinsic.d_mcp_mm,
         dy_mm=extrinsic.dy_mm,
-        norm_mid_mm=extrinsic.norm_mid_mm,
-        scale_left=scale_l,
-        scale_right=scale_r,
         T_cam_tag_left=fitted_t[0].astype(np.float32),
         T_cam_tag_right=fitted_t[5].astype(np.float32),
         status_left=fitted_status[0],
@@ -581,7 +565,7 @@ def fit_and_overlay(
             _put_text(frame, f"Right (ID5): {st_r}", (760, 36), (100, 255, 100) if st_r == "TAG_OBSERVED" else (255, 220, 100), 0.62)
             _put_text(
                 frame,
-                f"Universal Extrinsic: dy=-{extrinsic.dy_mm:.1f}mm | d_mcp={extrinsic.d_mcp_mm:.1f}mm | mid={extrinsic.norm_mid_mm:.1f}mm (L={scale_l:.2f}x R={scale_r:.2f}x)",
+                f"Universal Extrinsic (1:1 Raw MANUS): dy=-{extrinsic.dy_mm:.1f}mm | d_mcp={extrinsic.d_mcp_mm:.1f}mm",
                 (25, 68),
                 (220, 245, 255),
                 0.55,
@@ -615,11 +599,7 @@ def fit_and_overlay(
         "vive_valid_time_range_s": [round(vive_t_start, 4), round(vive_t_end, 4)],
         "output_video_time_range_s": [round(float(img_ts[0]), 4), round(float(img_ts[-1]), 4)],
         "fps": fps,
-        "universal_extrinsic": {
-            **asdict(extrinsic),
-            "raw_manus_middle_phalanx_mm": {"left": raw_mid_l, "right": raw_mid_r},
-            "applied_scale_factor": {"left": scale_l, "right": scale_r},
-        },
+        "universal_extrinsic": asdict(extrinsic),
         "calibration_and_propagation": fit_metrics,
         "elapsed_s": round(time.time() - t0, 2),
     }

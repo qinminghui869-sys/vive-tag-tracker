@@ -30,8 +30,8 @@ def test_double_sphere_projection_round_trip():
     assert np.max(np.abs(reproj - uv)) < 1e-6
 
 
-def test_universal_hand_extrinsic_invariants():
-    # Synthetic 25-node hand with arbitrary inflated MANUS scale (middle phalanx = 115 mm)
+def test_universal_hand_extrinsic_preserves_raw_bone_lengths():
+    # Synthetic 25-node hand with arbitrary MANUS bone lengths (middle phalanx = 115 mm)
     skel = np.zeros((3, 25, 3), dtype=np.float64)
     skel[:, 5] = [0.030, -0.015, 0.0]   # Index CMC
     skel[:, 20] = [0.025, 0.025, 0.0]   # Pinky CMC
@@ -41,18 +41,26 @@ def test_universal_hand_extrinsic_invariants():
     skel[:, 13] = [0.190, 0.005, 0.0]   # Middle DIP (+35 mm)
     skel[:, 14] = [0.220, 0.005, 0.0]   # Middle Tip (+30 mm => total 115 mm)
 
-    ext = HandExtrinsic(dy_mm=90.0, d_mcp_mm=35.0, norm_mid_mm=80.0)
-    pts_tag, ref_tag, raw_mid_mm, scale = transform_hand_to_tag(skel, is_left=True, extrinsic=ext)
+    ext = HandExtrinsic(dy_mm=90.0, d_mcp_mm=35.0)
+    pts_tag, ref_tag = transform_hand_to_tag(skel, is_left=True, extrinsic=ext)
 
-    assert abs(raw_mid_mm - 115.0) < 1e-2
-    assert abs(scale - 80.0 / 115.0) < 1e-3
-    # Normalized middle phalanx chain must equal 80.0 mm
-    mid_len = (
+    # Strict rigid transform: all raw MANUS bone lengths must be preserved 1:1
+    raw_mid_len = (
+        np.linalg.norm(skel[0, 12] - skel[0, 11])
+        + np.linalg.norm(skel[0, 13] - skel[0, 12])
+        + np.linalg.norm(skel[0, 14] - skel[0, 13])
+    )
+    out_mid_len = (
         np.linalg.norm(pts_tag[0, 12] - pts_tag[0, 11])
         + np.linalg.norm(pts_tag[0, 13] - pts_tag[0, 12])
         + np.linalg.norm(pts_tag[0, 14] - pts_tag[0, 13])
     )
-    assert abs(mid_len * 1000.0 - 80.0) < 1e-6
+    assert np.isclose(out_mid_len, raw_mid_len, atol=1e-12)
+    assert np.isclose(
+        np.linalg.norm(pts_tag[0, 20] - pts_tag[0, 5]),
+        np.linalg.norm(skel[0, 20] - skel[0, 5]),
+        atol=1e-12,
+    )
     # Middle_MCP must sit at [0, -dy, +d_mcp] = [0, -0.090, +0.035] in Tag frame
     assert np.allclose(pts_tag[0, 11], [0.0, -0.090, 0.035], atol=1e-6)
     assert np.allclose(ref_tag[0], [0.0, -0.090, 0.0], atol=1e-9)
@@ -134,4 +142,4 @@ def test_cli_help_includes_fit_hands(capsys):
     out = capsys.readouterr().out
     assert "--dy-mm" in out
     assert "--d-mcp-mm" in out
-    assert "--norm-mid-mm" in out
+    assert "--norm-mid-mm" not in out
