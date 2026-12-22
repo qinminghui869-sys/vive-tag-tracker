@@ -1,5 +1,6 @@
 # Runtime data and local installation measurements
 /output/
+/outputs/
 /local-artifacts/
 /configs/local*.json
 /configs/calibrated*.json

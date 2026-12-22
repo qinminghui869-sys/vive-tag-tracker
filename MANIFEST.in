@@ -1,6 +1,7 @@
 include CONTRIBUTING.md
+include open_manus.py
 recursive-include tests *.py
-recursive-include docs *.md *.pdf
+recursive-include docs *.md *.pdf *.png
 recursive-include configs *.example.json
 recursive-include assets/labels *.pdf *.png *.json
 recursive-include src/vive_tag_tracker/fonts *

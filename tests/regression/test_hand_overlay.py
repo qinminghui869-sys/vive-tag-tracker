@@ -33,13 +33,13 @@ def test_double_sphere_projection_round_trip():
 def test_universal_hand_extrinsic_preserves_raw_bone_lengths():
     # Synthetic 25-node hand with arbitrary MANUS bone lengths (middle phalanx = 115 mm)
     skel = np.zeros((3, 25, 3), dtype=np.float64)
-    skel[:, 5] = [0.030, -0.015, 0.0]   # Index CMC
-    skel[:, 20] = [0.025, 0.025, 0.0]   # Pinky CMC
-    skel[:, 10] = [0.028, 0.002, 0.0]   # Middle CMC
-    skel[:, 11] = [0.105, 0.005, 0.0]   # Middle MCP
-    skel[:, 12] = [0.155, 0.005, 0.0]   # Middle PIP (+50 mm)
-    skel[:, 13] = [0.190, 0.005, 0.0]   # Middle DIP (+35 mm)
-    skel[:, 14] = [0.220, 0.005, 0.0]   # Middle Tip (+30 mm => total 115 mm)
+    skel[:, 5] = [0.030, -0.015, 0.0]  # Index CMC
+    skel[:, 20] = [0.025, 0.025, 0.0]  # Pinky CMC
+    skel[:, 10] = [0.028, 0.002, 0.0]  # Middle CMC
+    skel[:, 11] = [0.105, 0.005, 0.0]  # Middle MCP
+    skel[:, 12] = [0.155, 0.005, 0.0]  # Middle PIP (+50 mm)
+    skel[:, 13] = [0.190, 0.005, 0.0]  # Middle DIP (+35 mm)
+    skel[:, 14] = [0.220, 0.005, 0.0]  # Middle Tip (+30 mm => total 115 mm)
 
     ext = HandExtrinsic(dy_mm=90.0, d_mcp_mm=35.0)
     pts_tag, ref_tag = transform_hand_to_tag(skel, is_left=True, extrinsic=ext)
@@ -118,9 +118,7 @@ def test_closed_loop_vive_propagation_recovers_occluded_gap():
         if i % 2 == 0:
             obs[5][i] = gt_right[i]
 
-    fitted_t, fitted_status, metrics = fit_episode_trajectories(
-        t_img, head_s, left_s, right_s, obs
-    )
+    fitted_t, fitted_status, metrics = fit_episode_trajectories(t_img, head_s, left_s, right_s, obs)
 
     assert metrics["sides"]["left"]["rejected_outliers"] == 0
     assert metrics["sides"]["right"]["rejected_outliers"] == 0
@@ -143,3 +141,38 @@ def test_cli_help_includes_fit_hands(capsys):
     assert "--dy-mm" in out
     assert "--d-mcp-mm" in out
     assert "--norm-mid-mm" not in out
+
+
+def test_rectified_projection_matches_pinhole_and_unprojects():
+    import cv2
+
+    k = np.array([[811.2, 0, 937.3], [0, 811.2, 600.6], [0, 0, 1]])
+    intrinsics = [0.0, 0.0, k[0, 0], k[1, 1], k[0, 2], k[1, 2]]
+    points = np.array([[-0.3, -0.2, 0.5], [0.0, 0.0, 1.0], [0.4, 0.25, 0.6]])
+    pixels, valid = project_ds(points, intrinsics)
+    expected, _ = cv2.projectPoints(points, np.zeros(3), np.zeros(3), k, None)
+    assert np.all(valid)
+    assert np.allclose(pixels, expected.reshape(-1, 2), atol=1e-9)
+    rays = rays_ds(pixels, intrinsics)
+    assert np.allclose(rays, points / np.linalg.norm(points, axis=1, keepdims=True))
+    _, behind = project_ds(np.array([[0.1, 0.2, -0.5]]), intrinsics)
+    assert not behind[0]
+
+
+def test_left_rectified_default_and_fisheye_override():
+    from vive_tag_tracker.cli import build_parser
+
+    parser = build_parser()
+    for command in ("fit-hands", "fit-hands-batch"):
+        args = [command, "session", "--out", "output"]
+        assert parser.parse_args(args).camera_stream == "rectified"
+        assert parser.parse_args([*args, "--camera-stream", "fisheye"]).camera_stream == "fisheye"
+
+
+def test_python_hand_fitting_defaults_to_rectified_left():
+    from inspect import signature
+
+    from vive_tag_tracker.hand_overlay import fit_and_overlay, fit_batch
+
+    for fit in (fit_and_overlay, fit_batch):
+        assert signature(fit).parameters["camera_stream"].default == "rectified"

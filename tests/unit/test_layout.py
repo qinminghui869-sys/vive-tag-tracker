@@ -61,7 +61,7 @@ def test_installation_example_matches_current_defaults():
 
     from vive_tag_tracker.config import signature
 
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[2]
     config = json.loads((root / "configs/installation.example.json").read_text())
     assert config == template()
     manifest = json.loads((root / "assets/labels/manifest.json").read_text())

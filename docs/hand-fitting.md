@@ -1,6 +1,6 @@
 # 全视频 3D 人手贴合与通用外参规范
 
-本文档说明 `vive-tag fit-hands` / `fit-hands-batch` 将 MANUS 25 节点人手骨架贴合至左目鱼眼 RGB 视频（`observation.images.headband_left_rgb`，Double-Sphere `ds` 模型）的几何建模、通用外参依据与输出格式。
+本文档说明 `vive-tag fit-hands` / `fit-hands-batch` 将 MANUS 25 节点人手骨架贴合至左目去畸变 RGB 视频（`observation.images.headband_left_rgb_rectified`，针孔模型）的几何建模、通用外参依据与输出格式。
 
 ![四项实测距离与通用外参物理守恒示意图](images/hand-extrinsic.png)
 
@@ -37,8 +37,21 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `hand_overlay_rgb.mp4` | H.264 编码的左目鱼眼叠加视频，标注双手 25 节点骨架、`-Y` 垂线及 `TAG_OBSERVED` / `VIVE_PROPAGATED` 状态 |
+| `hand_overlay_rgb.mp4` | H.264 编码的左目叠加视频，标注双手 25 节点骨架、`-Y` 垂线及 `TAG_OBSERVED` / `VIVE_PROPAGATED` 状态 |
 | `fitted_hand_trajectories.npz` | 逐帧时间戳、相机系左右手 `25 × 3` 坐标（原始 1:1 骨长）、`T_cam_tag` 变换矩阵与状态 |
 | `summary.json` | 有效帧区间、裁剪帧数、通用外参、闭环标定矩阵与位置/旋转残差统计 |
 
 批处理 `fit-hands-batch` 额外在输出根目录生成汇总清单 `batch_manifest.json`。
+
+## 4. 去畸变左目视频
+
+`fit-hands` 和 `fit-hands-batch` 默认使用 `--camera-stream rectified`，使用
+`observation.images.headband_left_rgb_rectified` 视频、对应时间戳及
+`calibrations/rectify_params.yaml` 的针孔内参。直接在去畸变相机系中检测、
+拟合和投影，不与原鱼眼相机位姿混用。如需原始鱼眼视频，指定 `--camera-stream fisheye`。缓存检测结果必须来自所选视频流。
+已有检测文件必须与选择的视频流和帧编号一致。
+
+NPZ 额外包含 `source_frame_index`、`camera_stream`、`projection_intrinsics`
+以及左右手 `hand_pixel_left/right`（每帧 25 × 2 像素坐标；无效投影为 NaN）。
+`projection_intrinsics` 按 `[xi, alpha, fx, fy, cx, cy]` 保存，针孔模式的
+`xi=alpha=0` 与标准针孔投影严格等价。

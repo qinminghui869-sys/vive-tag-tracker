@@ -1,113 +1,97 @@
 # VIVE Tag Tracker
 
-基于顶部单张 AprilTag 与 HTC VIVE 轨迹融合的**离线腕部轨迹矫正**及**整段鱼眼 RGB 视频 3D 人手（MANUS）贴合**工具包。
+基于顶部单张 AprilTag 与 HTC VIVE 闭环融合的**离线腕部轨迹修复**、**L3 数据集增量导出**与**全视频 3D 人手（MANUS）贴合**工具包。
 
-## 核心能力
+## 功能总览
 
-1. **全视频 3D 人手贴合（`fit-hands` / `fit-hands-batch`）**：以 Double-Sphere (`ds`) 左目鱼眼视频中可见 AprilTag 帧为锚点，结合头/腕 VIVE 闭环自标定与 SLERP 残差传播，自动补齐遮挡与翻腕帧，并基于**不依赖个体的通用外参**将 MANUS 25 节点人手骨架贴合至整段 RGB 视频。
-2. **腕部轨迹矫正与数据集重建（`detect` → `calibrate` → `correct` → `rebuild`）**：按严格验证协议离线矫正 L3 分字段 Parquet 数据集中的腕部轨迹，输出可溯源质量表与独立数据集副本。
-3. **顶部贴纸生成（`labels`）**：一键导出 50 × 40 mm 实际尺寸单页热敏打印与 A4 裁切 PDF。
+统一通过 `vive-tag` CLI 提供三项能力（前两项默认均基于左目去畸变视频，可独立运行）：
+
+| 命令 | 输入 | 输出（相对 `--out`） |
+| --- | --- | --- |
+| `repair` / `repair-batch` | 单条 L3 session 或包含多条 session 的父目录；除公共输入外，还需 `action.parquet`、`observation.state.parquet`、`meta/info.json`（及可选 `meta/episodes_stats.jsonl`） | **默认轻量导出**：每条写入 6 张增量 Parquet 表（修复双腕位姿、`action`/`state` 双腕列、双侧 21 点世界坐标）及更新后的 `meta/`，并自动执行独立回读校验；加 `--with-review` 额外产出诊断表、对比视频与验收报告 |
+| `fit-hands` / `fit-hands-batch` | 单条或多条 L3 session（可选同视频流检测缓存）；默认去畸变左目，原始鱼眼传 `--camera-stream fisheye` | `hand_overlay_rgb.mp4`、`fitted_hand_trajectories.npz`（25 点相机坐标/像素/位姿/状态）、`summary.json`；批处理另写 `batch_manifest.json` |
+| `labels` | 内置 28 mm 配置或 `--config` JSON（无需采集数据，输出目录须不存在） | `labels-print.pdf`（50 × 40 mm）、`labels.pdf`（A4）、`left_id0.png`、`right_id5.png`、`manifest.json` |
+
+**公共输入（每条 L3 session 下）**：
+- 视频与内参：`videos/chunk-000/observation.images.headband_left_rgb_rectified/episode_000000.mp4`、`calibrations/rectify_params.yaml`。
+- 数据表（`data/chunk-000/episode_000000/`）：`observation.images.headband_left_rgb_rectified.parquet`、`observation.head_pose.parquet`、`observation.left_wrist_pose.parquet`、`observation.right_wrist_pose.parquet`、`observation.hand_skeleton.parquet`（帧数不符时自动读取 `calibrations/frame_mapping.parquet` 与原始左目时间戳表）。
 
 ## 安装
 
-需要 Python 3.10 及以上版本与 `ffmpeg`：
+需要 **Python ≥ 3.10**（使用 `fit-hands` 或 `repair --with-review` 视频编码时需含 `libx264` 的 **FFmpeg**）：
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e .            # 核心功能（含 fit-hands 与轨迹矫正）
-pip install -e '.[preview]' # 可选：启用 Rerun 3D 预览
+python -m venv .venv && source .venv/bin/activate
+pip install -e .
 vive-tag --help
 ```
 
-## 顶部标签安装规范
+## 顶部标签规范
 
-每侧 VIVE 追踪器顶部仅贴一张 AprilTag 36h11 标签（无支架），详见[中文粘贴操作指南（PDF）](docs/sticker-installation.pdf)与[安装标定说明](docs/calibration.md)：
+每侧 VIVE 顶部贴一张 AprilTag 36h11 标签（无支架），左手 **ID `0`**、右手 **ID `5`**，黑框 **28 mm**、整纸 **50 × 40 mm**。坐标系：`+X` 朝标签印刷左方，`+Y` 垂直手背向上，`+Z` 朝手指方向。
 
-| 设备 | AprilTag 36h11 ID | 黑框边长 | 整张贴纸尺寸 | 打印素材 |
-| --- | :---: | :---: | :---: | --- |
-| 左手 | `0` | `28 mm` | `50 × 40 mm` | [单张贴纸 PDF](assets/labels/labels-print.pdf) / [A4 裁切 PDF](assets/labels/labels.pdf) |
-| 右手 | `5` | `28 mm` | `50 × 40 mm` | 同上 |
+- 打印素材：[单张热敏 PDF](assets/labels/labels-print.pdf) · [A4 裁切 PDF](assets/labels/labels.pdf) · [中文粘贴操作指南（PDF）](docs/sticker-installation.pdf) · [贴标与打印规范](docs/calibration.md)
 
-坐标系约定：`+X` 朝标签印刷左方，`+Y` 垂直离开手背向上，`+Z` 朝手指方向。
+## 快速开始
 
-## 快速开始：全视频 3D 人手贴合
-
-使用通用外参将 MANUS 25 节点骨架贴合到左目鱼眼视频（默认按三路 VIVE 流的有效时间交集自动裁剪首尾越界帧，避免断流外推漂移）：
+### 1. 原生采样率 VIVE 修复与六表导出（推荐用于 L3 训练数据）
 
 ```bash
-# 单条数据运行（自动检测 AprilTag 或通过 --detections 复用已有检测）
-vive-tag fit-hands /path/to/L3-001-episode \
-  --out /path/to/output/hand_fit_L3-001 \
-  --dy-mm 90.0 --d-mcp-mm 35.0
+# 批量处理（默认轻量导出：仅 6 表 + meta/，跳过 results 与 --out）
+vive-tag repair-batch /path/to/L3_sessions --out /path/to/export --workers 3
 
-# 多条数据并行批处理
-vive-tag fit-hands-batch /path/to/ep1 /path/to/ep2 /path/to/ep3 \
-  --out /path/to/output_root \
-  --workers 4
+# 单条修复（默认轻量导出）
+vive-tag repair /path/to/L3_sessions/L3-001-episode --out /path/to/export/L3-001-episode
+
+# 完整验收模式（额外生成 diagnostics/、comparison.mp4 与 report.md）
+vive-tag repair-batch /path/to/L3_sessions --out /path/to/results --workers 3 --with-review
 ```
 
-### 默认通用刚体外参（1:1 保留 MANUS 原始骨架，不做尺度缩放）
+- 轻量模式无需 FFmpeg；`--with-review` 模式重复运行可自动复用检测缓存，加 `--overwrite` 重新拟合与渲染（更换输入、内参或标签尺寸请换新输出目录）。
 
-| 参数 | 默认值 | 物理含义 |
-| --- | :---: | --- |
-| `--dy-mm` | `90.0` | 顶部 AprilTag 黑框中心上表面沿 `-Y` 垂直下移至中指掌骨轴心的距离 |
-| `--d-mcp-mm` | `35.0` | 中指 MCP 掌指关节（`node11`）沿中指掌骨往手腕后退至 VIVE 垂足的固定距离 |
+### 2. 全视频 3D 人手贴合
 
-详细几何原理、双人实测推导与输出字段说明见 [docs/hand-fitting.md](docs/hand-fitting.md)。
-
-## 腕部轨迹矫正与 L3 数据集重建
-
-适用于已完成安装外参测量与独立标定录制的 L3 矫正数据集，详细字段与校验规则见 [docs/data-format.md](docs/data-format.md)：
+采用跨人守恒的通用刚体外参（1:1 保留 MANUS 原始骨长，默认 `--dy-mm 90.0 --d-mcp-mm 35.0`），按三路 VIVE 交集自动裁剪首尾越界帧，详见 [docs/hand-fitting.md](docs/hand-fitting.md)：
 
 ```bash
-vive-tag init-config --out configs/local.json
-vive-tag labels --config configs/local.json --out output/labels
-vive-tag inspect /path/to/dataset --config configs/local.json --out output/inspection.json
-
-# 1. 标定固定安装变换 B
-vive-tag detect /path/to/calib/data/chunk-000/episode_000000 \
-  --config configs/local.json --out output/calib-detections.json
-vive-tag calibrate /path/to/calib/data/chunk-000/episode_000000 \
-  --config configs/local.json --observations output/calib-detections.json \
-  --out configs/calibrated.json
-
-# 2. 矫正、重建独立副本与预览
-EPISODE=/path/to/dataset/data/chunk-000/episode_000000
-vive-tag detect "$EPISODE" --config configs/calibrated.json --out output/detections.json
-vive-tag correct "$EPISODE" --config configs/calibrated.json \
-  --observations output/detections.json --out output/correction
-vive-tag rebuild --correction output/correction/correction.json --out /path/to/rebuilt-dataset
-vive-tag preview --correction output/correction/correction.json \
-  --observations output/detections.json --out output/preview
+vive-tag fit-hands /path/to/L3-001-episode --out /path/to/out/hand_fit_L3-001
+vive-tag fit-hands-batch /path/to/ep1 /path/to/ep2 --out /path/to/out_root --workers 4
 ```
 
-## 项目结构
+### 3. 生成顶部标签素材
+
+```bash
+vive-tag labels --out output/labels
+```
+
+## 项目结构与文档
 
 ```text
 src/vive_tag_tracker/
-  hand_overlay.py     # 鱼眼 AprilTag + VIVE 闭环自标定与 3D 人手通用外参贴合
-  detection.py        # AprilTag 36h11 解码与平面 IPPE PnP 求解
-  calibration.py      # 固定安装变换 B 标定与留出验证
-  correction.py       # 锚点构建与 SE(3) 轨迹矫正
-  geometry.py         # SE(3) 插值、分段重置与姿态转换
-  dataset.py          # L3 分字段 Parquet 与内参读取
-  rebuild.py          # 独立数据集原子重建与摘要校验
-  preview.py          # 视频叠加与 Rerun 轨迹对比导出
-  labels.py           # 50 × 40 mm 实尺标签 PDF/PNG 生成
-  cli.py              # vive-tag 统一命令行入口
-configs/              # 未标定安装配置模板
-assets/labels/        # 顶部贴纸打印文件
-docs/                 # 粘贴指南、标定规范、数据约定与人手贴合文档
-tests/                # 几何、检测、人手贴合、同步与重建单元测试
+├── cli/            # vive-tag 命令行入口
+├── pipeline/       # 业务编排（repair、hand_overlay）
+├── tracking/       # AprilTag 检测、闭环自标定与轨迹传播
+├── data/           # 去畸变流读取、Parquet 工具与原生修复导出
+├── hands/          # MANUS 刚体对齐与 21 点世界坐标转换
+├── visualization/  # RGB 叠加、对比验收视频与标签 PDF
+├── reporting/      # 帧级质量诊断、独立回读校验与报告
+└── core/           # 默认阈值、SE(3) 几何与 Double-Sphere 投影
 ```
+
+| 文档 | 内容 |
+| --- | --- |
+| [架构与数据流](docs/architecture.md) | 8 层包架构、模块职责边界、工作流数据流与安全不变量 |
+| [数据格式与协议](docs/data-format.md) | L3 输入布局、`repair` 增量六表、可选验收产物与质量状态 |
+| [3D 人手贴合规范](docs/hand-fitting.md) | 通用刚体外参推导、闭环自标定公式与输出字段 |
+| [MANUS 世界坐标约定](docs/world-points.md) | 21 关节点世界坐标变换、SLERP 插值与缺失值规则 |
+| [标签粘贴与打印规范](docs/calibration.md) | 物理安装规范、热敏打印设置与采集建议 |
+| [排错与复验指南](docs/troubleshooting.md) | 常见状态码（`UNANCHORED`/`FROZEN`/`GAP`）与故障排查 |
 
 ## 开发与校验
 
 ```bash
 pip install -e '.[dev]'
-pytest -q
-ruff check src tests
+ruff check . && ruff format --check . && pytest -q && python -m build
 ```
 
-贡献规范见 [CONTRIBUTING.md](CONTRIBUTING.md)，项目采用 [MIT License](LICENSE)。
+贡献规范见 [CONTRIBUTING.md](CONTRIBUTING.md)，许可证为 [MIT License](LICENSE)。

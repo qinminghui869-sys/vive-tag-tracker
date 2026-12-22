@@ -1,57 +1,79 @@
-# 数据约定
+# 数据格式与协议规范
 
-## 输入布局
+本项目面向 L3 分字段 Parquet 数据集（非通用 LeRobot 转换器），本文档规定输入布局、`repair` 增量输出协议及质量状态语义。
 
-当前适配 L3 分字段 Parquet 数据集，不是通用 LeRobot 转换器：
+## 1. 输入数据集布局
 
 ```text
 dataset/
-  data/chunk-000/episode_000000/
-    observation.left_wrist_pose.parquet
-    observation.right_wrist_pose.parquet
-    observation.head_pose.parquet
-    observation.hand_left_points.parquet
-    observation.hand_right_points.parquet
-    observation.images.headband_left_rgb_rectified.parquet
-    observation.state.parquet
-    action.parquet
-  videos/chunk-000/observation.images.headband_left_rgb_rectified/
-    episode_000000.mp4
-  calibrations/rectify_params.yaml
-  meta/
+├── data/chunk-000/episode_000000/
+│   ├── observation.head_pose.parquet
+│   ├── observation.left_wrist_pose.parquet
+│   ├── observation.right_wrist_pose.parquet
+│   ├── observation.hand_skeleton.parquet                      # MANUS 原始 50 节点（左右各 25）
+│   ├── observation.images.headband_left_rgb.parquet           # 左目鱼眼逐帧时间戳（fit-hands fisheye / frame_mapping 使用）
+│   ├── observation.images.headband_left_rgb_rectified.parquet # 去畸变左目逐帧时间戳（repair / fit-hands rectified 使用）
+│   ├── observation.state.parquet
+│   └── action.parquet
+├── videos/chunk-000/
+│   ├── observation.images.headband_left_rgb/episode_000000.mp4
+│   └── observation.images.headband_left_rgb_rectified/episode_000000.mp4
+├── calibrations/
+│   ├── rectify_params.yaml                                    # 去畸变针孔内参（repair / fit-hands rectified 使用）
+│   └── frame_mapping.parquet                                  # 可选：去畸变视频与原始时间戳帧数不一致时用于显式映射
+└── meta/
+    ├── calibrations.jsonl                                     # 含双球鱼眼 cam0 内参（fit-hands fisheye 使用）
+    ├── info.json
+    └── episodes_stats.jsonl
 ```
 
-所有表使用秒级 `timestamp`。腕部与头部姿态字段为 `x,y,z,roll,pitch,yaw`；`action`、`observation.state` 的腕部字段使用 `left_wrist_`、`right_wrist_` 前缀。世界手点按同名前缀的 `_x,_y,_z` 三列处理，输入必须确认为世界坐标。局部骨架不能放入这些世界手点字段。
+### 基础字段与同步约定
 
-矫正相机内参支持 `rectify_params.yaml` 中的 `cameras.headband_left_rgb_rectified.intrinsics: [fx,fy,cx,cy]` 与 `resolution: [width,height]`，或顶层 `P1` 和 `resolution`。输入已经矫正，PnP 不再添加畸变参数。
+- **时间与位姿**：所有表使用秒级 `timestamp`。腕部与头部姿态字段为 `x, y, z, roll, pitch, yaw`（米、度）；`action` 与 `observation.state` 中使用 `left_wrist_`、`right_wrist_` 前缀。
+- **相机内参**：
+  - 去畸变流（`repair` / `repair-batch` / `fit-hands --camera-stream rectified`）：读取 `calibrations/rectify_params.yaml` 中的 `cameras.headband_left_rgb_rectified.intrinsics: [fx, fy, cx, cy]` + `resolution`，或顶层 `P1` + `resolution`（无畸变）。
+  - 鱼眼流（`fit-hands --camera-stream fisheye`）：读取 `meta/calibrations.jsonl` 中 `ego_headband.camera-camchain.cam0` 的 Double-Sphere (`ds`) 参数 `[xi, alpha, fx, fy, cx, cy]`。
+- **逐帧时间映射**：优先使用去畸变视频对应 Parquet 的逐帧时间戳；若帧数不匹配，自动读取 `calibrations/frame_mapping.parquet`（连续 `frame_index` 与 `left_source_index`）映射至原始图像时间戳，禁止用帧率替代采集时间。
 
-优先使用矫正视频对应 Parquet 的逐帧时间戳。帧数不匹配时，需要 `calibrations/frame_mapping.parquet` 的连续 `frame_index` 与 `left_source_index`，将原始 `observation.images.headband_left_rgb.parquet` 时间戳映射至视频。不得直接用帧率替代采集时间。每段视频须有对应映射；当前实现不接受跨片段混合映射。
+---
 
-同一姿态流重复时间戳只在差异 ≤ 2 mm / 1° 时允许合并用于插值，原始输出行序不变；冲突重复值会报错。
+## 2. `repair` / `repair-batch` 增量输出协议
 
-## 输出与状态
+`repair` 输出为**增量目录**，需配合原始 L3 session 使用。**默认仅输出 L3 增量交付文件**（可直接合回数据集）；传 `--with-review` 时额外输出验收与诊断产物（无需合入 L3 数据集）：
 
-| 阶段 | 主要输出 |
+```text
+out/
+├── data/chunk-000/episode_000000/     # 【默认输出 · L3 交付】6 张更新后的增量 Parquet 表
+├── meta/                              # 【默认输出 · L3 交付】覆盖更新原 L3 已有元数据
+│   ├── info.json                      # 补充点表特征声明、tracker_offset_s 与 B_wrist_tag
+│   └── episodes_stats.jsonl           # 更新 4 张腕部相关表与 2 张点表统计
+├── diagnostics/                       # 【仅 --with-review 生成，无需合入 L3】
+│   ├── detections.json                # AprilTag 检测缓存
+│   ├── trajectories.npz               # 自标定结果（dt、world_camera、两侧锚点/A/B/status）
+│   ├── quality.parquet                # 左目视频逐帧质量表（仅下游需过滤 FROZEN/GAP 时按需留存）
+│   ├── metrics.json                   # 机器可读指标与回读校验结果
+│   └── frame_*.jpg                    # 关键对比抽帧
+├── videos/                            # 【仅 --with-review 生成，无需合入 L3】
+│   ├── hand_fit.mp4                   # 25 点标签贴合视频
+│   ├── points_reprojection.mp4        # 回读 21 点世界坐标重投影视频
+│   └── comparison.mp4                 # 左 25 点 / 右 21 点同步对比视频
+└── report.md                          # 【仅 --with-review 生成，无需合入 L3】
+```
+
+> 批处理 `repair-batch` 默认仅在每个 session 子目录生成 `data/` 与 `meta/`，可直接与原 L3 目录合并；传 `--with-review` 时额外在输出根目录生成 `summary.csv`、`summary.json`、`report.md`。
+
+### 六张增量 Parquet 表
+
+| Parquet 表（`.parquet`） | 时间轴与更新范围 |
 | --- | --- |
-| `inspect` | 各片段的帧数、分辨率、时间映射、流缺失与重定位检查 |
-| `detect` | 逐帧角点、PnP 接受或拒绝原因、设备相机/世界位姿、输入摘要 |
-| `calibrate` | 带左右安装变换 `B` 和留出验证结果的配置 |
-| `correct` | `correction.json`、左右轨迹及质量 Parquet |
-| `rebuild` | 独立数据集副本、`vive_tag_tracker/<episode>/` 下的配置、处理清单与逐表质量 |
-| `preview` | `overlay.mp4`、`comparison.rrd`、`trajectory_comparison.csv`、预览清单 |
+| `observation.left_wrist_pose`、`observation.right_wrist_pose` | 保持各自原始采样时间轴，更新 `x, y, z`（米）与 `roll, pitch, yaw`（度） |
+| `action`、`observation.state` | 保留全部原有列，仅更新 `left_wrist_` 与 `right_wrist_` 前缀的 12 个位姿分量 |
+| `observation.hand_left_points`、`observation.hand_right_points` | 保持骨架原始 `timestamp` 与 `episode_index`，写入 21 × 3 个 `float32` 世界坐标（详见 [docs/world-points.md](world-points.md)） |
 
-质量包含 `state`、`source_state`、`anchored`、`segment`、`source_gap_s` 与 `anchor_distance_s`。`state` 区分标签支持、源轨迹传播、运动估计与无锚定；标签支持状态指可靠锚点支持的时刻，不代表每一个输出点都是独立光学测量。
-
-源缺口 ≤ 50 ms 正常插值；更长双端缺口允许运动估计。单端最多外推 0.5 s，之后保持该估计位姿，持续标为运动估计。无有效源轨迹不能凭空生成可靠位姿。锚点首尾外传播不设置精度承诺，距离最近锚点的时间会记录在质量表中。
-
-## 重建保证与范围
-
-- 六类目标文件使用同一矫正轨迹，按各自时间戳采样；腕部输出使用设备几何原点。
-- 世界手点只应用世界修正 `A`；原有 null/NaN 缺失值保留，不生成缺失骨架。
-- 视频、局部骨架、屈指和其他字段复制保留。目标表保持行数、行序、时间戳、Arrow 字段类型与元数据。
-- 更新已有统计中的目标维度、数据集大小与文件数；没有的元数据文件不凭空推断生成。
-- 暂存目录内完成验证，成功后同文件系统原子重命名；失败清理暂存目录。
-- 校验未修改文件摘要、目标表回读结果和源文件摘要；禁止覆盖已有输出或把目标目录放进源数据集。
-- 一次重建只矫正一个指定片段，其余片段完整复制。请为各片段使用不同输出目录，不要把上次重建输出作为下一次输入。
-
-`complete=true` 要求被处理片段的所有目标时间点均已锚定且有输出。它不代表整个多片段数据集完成矫正，也不代表缺失手点已补齐，更不代表达到某个定位精度。
+- **样本匹配规则**：更新 `action` 与 `observation.state` 时，优先选取 6 个原始分量完全一致且时间最接近的腕部样本；未匹配行直接按本行时间戳应用世界修正，并在报告中记录未匹配行数。
+- **帧级质量表（`diagnostics/quality.parquet`，`--with-review` 模式）**：与左目视频逐帧对齐，包含 `timestamp`、`tracker_time`、`left`、`right` 及两侧 `*_anchor` 布尔列。状态枚举：
+  - `TAG_OBSERVED`：存在有效 AprilTag 内点观测
+  - `VIVE_PROPAGATED`：由锚点残差与 VIVE 轨迹传播估计
+  - `FROZEN`：头部或腕部连续 ≥ 100 ms 位姿完全不变
+  - `GAP`：VIVE 插值间隔 > 30 ms
+  - `OUT_OF_RANGE`：超出 VIVE 有效时间范围

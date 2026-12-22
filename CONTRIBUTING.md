@@ -1,22 +1,38 @@
-# 开发
+# 贡献与开发指南
+
+## 开发环境初始化
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install -e '.[dev,preview]'
+pip install -e '.[dev]'
+```
+
+## 提交前质量门禁
+
+所有变更在提交前均应通过以下四项检查：
+
+```bash
 ruff check .
 ruff format --check .
-pytest
+pytest -q
 python -m build
 ```
 
-测试使用临时生成的轨迹、Parquet 和标签视频，不依赖私有采集数据。涉及坐标变换、时间同步、重定位、质量状态或文件重建的修改，应附带对应回归测试。
+## 代码分层与测试规范
 
-提交时说明问题、行为变化和验证方式。不要提交实际数据集、个人路径、安装测量结果、访问令牌或本地处理输出。公开配置应保持未标定状态。
+- **模块化原则**：新增实现必须放入 `src/vive_tag_tracker/` 对应分层子包（`core` / `data` / `tracking` / `hands` / `visualization` / `reporting` / `pipeline` / `cli`），不要向顶层兼容别名文件添加业务逻辑。详见 [docs/architecture.md](docs/architecture.md)。
+- **测试分层**：测试位于 `tests/`，按 `unit/`、`integration/`、`regression/` 组织。所有测试均使用合成轨迹、临时 Parquet 与合成视频，**不依赖任何私有采集数据**。
+- **回归要求**：涉及坐标变换、时间同步、重定位分段、质量状态或数据集重建逻辑的修改，必须附带对应回归测试。
 
-## GitHub Actions
+## 提交与数据安全规范
 
-`ci/github-actions.yml` 提供 Python 3.10 / 3.12 的格式检查、测试和构建任务。当前文件是配置模板，尚未启用自动运行。使用具有 `workflow` 写权限的 GitHub 授权后，将其移入 `.github/workflows/ci.yml` 并提交，即可启用：
+- 提交信息应清晰说明问题背景、行为变化与验证方式。
+- **严禁提交**：真实采集数据集、个人本机路径、实测安装参数、访问令牌或本地处理产物。仓库内的公开配置模板须保持未标定状态。
+
+## 启用 GitHub Actions CI
+
+`ci/github-actions.yml` 提供了 Python 3.10 / 3.12 的 Lint、格式检查、测试覆盖率与构建流水线模板。使用具备 `workflow` 权限的凭据移至 `.github/workflows/ci.yml` 即可启用：
 
 ```bash
 mkdir -p .github/workflows

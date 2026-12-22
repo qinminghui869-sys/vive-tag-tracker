@@ -20,7 +20,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
-      - run: python -m pip install -e '.[dev,preview]'
+      - run: python -m pip install -e '.[dev]'
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest --cov=vive_tag_tracker

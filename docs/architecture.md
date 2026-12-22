@@ -1,0 +1,76 @@
+# 系统架构与数据流
+
+本文档描述 `vive-tag-tracker` 的代码分层、模块职责边界以及核心工作流的数据流向。
+
+## 1. 分层架构
+
+实现位于 `src/vive_tag_tracker/`，按“入口 → 编排 → 领域能力 → 基础内核”自顶向下分层：
+
+```mermaid
+flowchart TB
+  CLI["cli<br/>命令行解析与分发"] --> PIPE["pipeline<br/>端到端业务编排"]
+  CLI --> VIS
+
+  PIPE --> TRK["tracking<br/>标签检测 / 自标定 / 轨迹传播"]
+  PIPE --> DATA["data<br/>L3 Parquet 读写与修复导出"]
+  PIPE --> VIS["visualization<br/>视频渲染与标签打印"]
+  PIPE --> REP["reporting<br/>质量诊断 / 回读校验 / 报告"]
+
+  DATA --> HND["hands<br/>MANUS 刚体对齐与世界点"]
+  VIS --> HND
+  REP --> DATA
+  REP --> HND
+
+  TRK --> CORE["core<br/>配置 / SE(3) 几何 / DS 投影模型"]
+  DATA --> CORE
+  VIS --> CORE
+  REP --> CORE
+```
+
+### 包职责一览
+
+| 层级 / 包 | 核心模块 | 职责 |
+| --- | --- | --- |
+| `cli` | `__init__.py` | `vive-tag` CLI 参数解析、子命令路由与统一错误退出码（成功 `0`，预期异常 `2`） |
+| `pipeline` | `repair.py`, `hand_overlay.py` | 高层流程编排：单条/批量原生修复（`repair`）、全视频 3D 人手贴合（`fit-hands`） |
+| `tracking` | `detection.py`, `fisheye.py`, `cache.py`, `trajectory.py` | AprilTag 36h11 检测与 IPPE 求解、去畸变/双球视频观测缓存、闭环自标定与 SLERP 残差传播 |
+| `data` | `dataset.py`, `parquet.py`, `repair.py` | 去畸变相机参数与帧时间读取、Parquet 列替换/统计更新/回读校验、原生采样率六表修复导出 |
+| `hands` | `rigid.py`, `world_points.py` | MANUS 25 节点手掌正交基刚体对齐（90/35 mm 通用外参）、21 关节点世界坐标生成 |
+| `visualization` | `overlay.py`, `review.py`, `labels.py` | 25 点骨架叠加、左 25 点 / 右 21 点对比验收视频、50 × 40 mm 标签 PDF/PNG 生成 |
+| `reporting` | `quality.py`, `checks.py`, `reports.py` | 帧级质量状态（`TAG_OBSERVED`/`VIVE_PROPAGATED`/`FROZEN`/`GAP`/`OUT_OF_RANGE`）、独立 SciPy 回读验证、Markdown/CSV/JSON 报告 |
+| `core` | `config.py`, `geometry.py`, `fisheye.py` | 标签与检测默认阈值模板、SE(3) 刚体变换与插值、Double-Sphere (`ds`) / 针孔统一投影模型 |
+
+> **向后兼容策略**：顶层遗留模块（`config.py`、`geometry.py`、`detection.py`、`dataset.py`、`hand_overlay.py`、`labels.py`）保留为 `sys.modules` 导入别名；所有新增代码应直接从分层子包导入。
+
+## 2. 核心工作流
+
+### 2.1 原生采样率 L3 修复（`repair` / `repair-batch`）
+
+```mermaid
+flowchart LR
+  A["左目去畸变视频<br/>(headband_left_rgb_rectified)"] --> B["tracking.cache<br/>检测 ID 0/5 并可选缓存"]
+  B --> C["tracking.trajectory<br/>闭环自标定 + 世界系修正 A(t)"]
+  C --> D["data.repair<br/>原生采样率更新 6 表与 meta"]
+  C --> E["reporting.quality<br/>帧级质量诊断（--with-review）"]
+  D --> F["visualization.review<br/>同步渲染对比视频（--with-review）"]
+  D --> G["reporting.checks<br/>独立 SciPy SLERP 回读复算"]
+  F --> G
+  G --> H["reporting.reports<br/>验收报告与汇总（--with-review）"]
+```
+
+1. **标签检测与时间对齐**：读取 `calibrations/rectify_params.yaml` 去畸变针孔内参（等价于 `xi=alpha=0` 的 Double-Sphere 模型）与 `videos/chunk-000/observation.images.headband_left_rgb_rectified/episode_000000.mp4`，检测 ID `0`（左）与 `5`（右）的 28 mm 标签；`--with-review` 模式下原子写入 `diagnostics/detections.json`。
+2. **闭环自标定与修正建模**：在图像时刻加估计时间偏移 $\Delta t$ 后，联合求解头-相机外参 $M_{\text{hc}}$ 与双腕标签外参 $B_L, B_R$，对内点计算世界系修正 $A(t)$。任一侧缺少有效锚点时中止该条并报错 `UNANCHORED`。
+3. **原生采样率六表导出**：在原始腕姿时刻计算 $A(t)\,T_{\text{world}\leftarrow\text{tracker}}$（锚点间刚体插值，边界保持最近修正）；`action` 与 `observation.state` 通过精确原始位姿 + 最近时间戳匹配更新；世界手点经由同一 $B_{\text{wrist}\leftarrow\text{tag}}$ 与 90/35 mm 掌骨外参重算 21 关节点。
+4. **独立回读与可选视觉验收**：默认轻量模式下仅写出 6 张 Parquet 表与更新后的 `meta/`，并在内存中通过 `reporting.checks` 独立使用 SciPy `Slerp` 复算全部世界坐标；传入 `--with-review` 时，额外通过 `visualization.review` 渲染 `hand_fit.mp4`、`points_reprojection.mp4`、`comparison.mp4` 并执行逐帧视频解码校验。
+5. **批处理容错**：`repair-batch` 并行执行单条修复；传入 `--with-review` 时汇总至根目录 `summary.csv`、`summary.json` 与 `report.md`，任一失败均返回非零退出码。
+
+### 2.2 全视频 3D 人手贴合（`fit-hands` / `fit-hands-batch`）
+
+- 支持 `--camera-stream fisheye`（默认 `ds` 双球模型）与 `rectified`（去畸变针孔模型）。
+- 取 `head_pose`、`left_wrist_pose`、`right_wrist_pose` 三路有限值时间交集裁剪首尾越界帧，避免断流外推漂移。
+- 复用 `tracking.trajectory` 进行闭环自标定与 SLERP 残差传播，通过 `hands.rigid` 1:1 保留 MANUS 原始骨长贴合，导出 `hand_overlay_rgb.mp4`、`fitted_hand_trajectories.npz` 与 `summary.json`。
+
+## 3. 工程安全不变量
+
+- **源数据只读保护**：`repair` 与 `repair-batch` 均拒绝将输出目录指向源目录或其子/父目录，防止意外覆盖原始采集数据。
+- **独立回读复验**：`reporting/checks.py` 与 `hands/world_points.py` 采用独立插值实现交叉校验全部 6 张表，确保无静默数值回退。
