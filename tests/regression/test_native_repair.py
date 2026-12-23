@@ -144,6 +144,22 @@ def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatc
         process(session, out)
     assert process(session, out, overwrite=True)["export_only"] is True
 
+    # A forced flip changes hand geometry, not the VIVE corrections or side assignment.
+    (session / "meta/episodes_stats.jsonl").unlink()
+    forced = tmp_path / "forced"
+    m = process(session, forced, force_flip_y=True)
+    assert m["point_mapping"] == "single_forced_y180_v1"
+    stats = json.loads((forced / "meta/episodes_stats.jsonl").read_text())["stats"]
+    assert set(stats) == {f.stem for f in (forced / EP).glob("*.parquet")}
+    for side in ("left", "right"):
+        spec = m["sides"][side]
+        np.testing.assert_allclose(
+            spec["B_wrist_tag"], np.array(spec["B_physical"]) @ np.diag([-1, 1, -1, 1])
+        )
+    for path in (out / EP).glob("*.parquet"):
+        same = pq.read_table(path).equals(pq.read_table(forced / EP / path.name))
+        assert same == ("_points" not in path.name)
+
 
 def test_repair_camera_uses_rectified_video_and_pinhole_intrinsics(tmp_path):
     import cv2

@@ -1,23 +1,26 @@
 """One fit for native-rate L3 export and optional full-length video review."""
 
+import json
+
 import numpy as np
 
 from ..data.repair import SIDES, rebuild, stream
 from ..tracking.cache import observations, timestamps
-from ..tracking.trajectory import fit_episode_trajectories
+from ..tracking.delta import ALGORITHM
+from ..tracking.mount import solve_hands
 
 
-def solve(root, out, export_only=True):
+def _mapping(force_flip_y):
+    return "single_forced_y180_v1" if force_flip_y else "single_mount_v1"
+
+
+def solve(root, out, export_only=True, *, force_flip_y=False):
     diag = out / "diagnostics"
     obs, quads = observations(root, None if export_only else diag / "detections.json")
     ts = timestamps(root)
     streams = [stream(root, k) for k in ("head", "left_wrist", "right_wrist")]
-    sol = {}
-    fit, status, metrics = fit_episode_trajectories(ts, *streams, obs, solution=sol)
-    metrics["point_mapping"] = "tag25_to_21_v1"
-    for side in SIDES:
-        if side not in sol:
-            raise ValueError(f"{side}: UNANCHORED")
+    sol, fit, status, metrics = solve_hands(ts, streams, obs, force_flip_y=force_flip_y)
+    metrics["point_mapping"] = _mapping(force_flip_y)
     if not export_only:
         arrays = dict(
             dt=sol["dt"],
@@ -33,23 +36,31 @@ def solve(root, out, export_only=True):
         diag.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(diag / "trajectories.npz", **arrays)
     metrics["export"] = rebuild(root, out, sol)
+
+    meta = out / "meta/info.json"
+    doc = json.loads(meta.read_text())
+    doc["vive_repair"] = {
+        "algorithm": metrics["algorithm"],
+        "mapping": metrics["point_mapping"],
+        "sides": metrics["sides"],
+    }
+    meta.write_text(json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False))
     return ts, streams, sol, fit, status, metrics, obs, quads
 
 
-def run(root, out):
+def run(root, out, *, force_flip_y=False):
     from ..reporting.quality import assess
     from ..visualization.review import render
 
-    data = solve(root, out, export_only=False)
+    data = solve(root, out, export_only=False, force_flip_y=force_flip_y)
     ts, _, sol, fit, _, metrics, _, _ = data
     quality = assess(root, out, *data)
     metrics.update(render(root, out, ts, sol, fit, quality))
     return metrics
 
 
-def process(root, out, overwrite=False, export_only=True):
+def process(root, out, overwrite=False, export_only=True, *, force_flip_y=False):
     """Repair one L3 session; defaults to exporting only the 6 Parquet tables and meta files."""
-    import json
 
     from ..reporting.checks import check
     from ..reporting.reports import report
@@ -70,7 +81,9 @@ def process(root, out, overwrite=False, export_only=True):
             raise FileExistsError(
                 "Existing output directory found. Use a new directory or --overwrite"
             )
-        _, _, sol, _, _, result, _, _ = solve(root, out, export_only=True)
+        _, _, sol, _, _, result, _, _ = solve(
+            root, out, export_only=True, force_flip_y=force_flip_y
+        )
         result["export_only"] = True
         result["checks"] = check(root, out, solution=sol, check_videos=False)
         return result
@@ -100,11 +113,13 @@ def process(root, out, overwrite=False, export_only=True):
     )
     if marker.exists() and complete and not overwrite:
         result = json.loads(marker.read_text())
-        if result.get("point_mapping") != "tag25_to_21_v1":
-            raise ValueError("Old point mapping. Use a fresh output or --overwrite.")
+        if result.get("algorithm") != ALGORITHM or result.get("point_mapping") != _mapping(
+            force_flip_y
+        ):
+            raise ValueError("Outdated repair cache. Use a fresh output or --overwrite.")
     else:
         marker.unlink(missing_ok=True)
-        result = run(root, out)
+        result = run(root, out, force_flip_y=force_flip_y)
     result["checks"] = check(root, out)
     report(out, result)
     return result

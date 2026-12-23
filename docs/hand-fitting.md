@@ -27,9 +27,7 @@
 ## 2. 闭环 VIVE 轨迹自标定与整段传播
 
 1. **严格对齐 VIVE 有效时长**：取 `head_pose`、`left_wrist_pose`、`right_wrist_pose` 三路有限值时间戳的交集 $[t_{\min}, t_{\max}]$，自动裁去首尾无有效 VIVE 数据的越界视频帧，避免断流惯性外推漂移。
-2. **联合闭环自标定**：利用可见 AprilTag 帧位姿 $T_{\text{cam}\leftarrow\text{tag},s}(t_i)$ 与 VIVE 位姿 $H(t),\,S_s(t)$，通过 `soft_l1` 鲁棒非线性最小二乘联合求解头-相机外参 $M_{\text{hc}} = T_{\text{head}\leftarrow\text{cam}}$、腕-标签外参 $B_L, B_R$ 与硬件时间偏置 $\Delta t$：
-   $$\widehat{T}_{\text{cam}\leftarrow\text{tag},s}(t) = M_{\text{hc}}^{-1}\,H(t+\Delta t)^{-1}\,S_s(t+\Delta t)\,B_s$$
-3. **锚点残差 SLERP 传播**：在全部内点可见帧上计算世界系残差 $A_{\text{world},s}(t_i) = H(t_i) M_{\text{hc}} T_{\text{obs},s}(t_i)\,[S_s(t_i) B_s]^{-1}$，在遮挡或翻腕帧间执行平移线性 + 旋转 SLERP 插值，实现 100% 连续无跳变覆盖。
+2. **轨迹估计** 默认去畸变左目与 `repair` 共用[位移增量修复](architecture.md#delta)。原始鱼眼模式保留时间偏置估计和刚体残差插值。
 
 ## 3. 输出文件说明
 
@@ -39,7 +37,7 @@
 | --- | --- |
 | `hand_overlay_rgb.mp4` | H.264 编码的左目叠加视频，标注双手 25 节点骨架、`-Y` 垂线及 `TAG_OBSERVED` / `VIVE_PROPAGATED` 状态 |
 | `fitted_hand_trajectories.npz` | 逐帧时间戳、相机系左右手 `25 × 3` 坐标（原始 1:1 骨长）、`T_cam_tag` 变换矩阵与状态 |
-| `summary.json` | 有效帧区间、裁剪帧数、通用外参、闭环标定矩阵与位置/旋转残差统计 |
+| `summary.json` | 有效帧区间、裁剪帧数、通用外参、标定矩阵与锚点统计 |
 
 批处理 `fit-hands-batch` 额外在输出根目录生成汇总清单 `batch_manifest.json`。
 

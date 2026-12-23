@@ -36,6 +36,8 @@ vive-tag --help
 
 ### 1. 原生采样率 VIVE 修复与六表导出（推荐用于 L3 训练数据）
 
+默认使用 [Tag 锚点与 VIVE 位移增量](docs/architecture.md#delta)。请使用同一条记录的原始腕部表和已对时的去畸变左目视频，每侧至少需要 10 帧标签观测。升级后请使用新输出目录，避免复用旧轨迹。
+
 ```bash
 # 批量处理（默认轻量导出：仅 6 表 + meta/，跳过 results 与 --out）
 vive-tag repair-batch /path/to/L3_sessions --out /path/to/export --workers 3
@@ -82,7 +84,7 @@ src/vive_tag_tracker/
 | --- | --- |
 | [架构与数据流](docs/architecture.md) | 8 层包架构、模块职责边界、工作流数据流与安全不变量 |
 | [数据格式与协议](docs/data-format.md) | L3 输入布局、`repair` 增量六表、可选验收产物与质量状态 |
-| [3D 人手贴合规范](docs/hand-fitting.md) | 通用刚体外参推导、闭环自标定公式与输出字段 |
+| [3D 人手贴合规范](docs/hand-fitting.md) | 通用刚体外参推导、轨迹修复方法与输出字段 |
 | [MANUS 世界坐标约定](docs/world-points.md) | 21 关节点世界坐标变换、SLERP 插值与缺失值规则 |
 | [标签粘贴与打印规范](docs/calibration.md) | 物理安装规范、热敏打印设置与采集建议 |
 | [排错与复验指南](docs/troubleshooting.md) | 常见状态码（`UNANCHORED`/`FROZEN`/`GAP`）与故障排查 |

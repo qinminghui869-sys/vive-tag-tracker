@@ -8,6 +8,7 @@ from ..core.fisheye import project_ds
 from ..core.geometry import angle
 from ..data.repair import SIDES
 from ..tracking.cache import camera
+from ..tracking.mount import FLIP
 
 
 def flags(s, q):
@@ -48,14 +49,19 @@ def assess(root, out, ts, streams, sol, fit, status, metrics, obs, quads):
             raise ValueError(f"{side}: no usable anchors")
         actual = np.stack([obs[tid][j] for j in ids])
         uv = np.stack([dict(quads[j])[tid] for j in ids])
-        raw = np.linalg.inv(sol["world_camera"][ids]) @ s.sample(q[ids]) @ sol[side][2]
-        for key, x in [("before", raw), ("after", fit[tid][ids])]:
+        raw = (
+            np.linalg.inv(sol["world_camera"][ids]) @ s.sample(q[ids]) @ np.asarray(m["B_physical"])
+        )
+        physical = fit[tid][ids] @ FLIP if m["mount_y_deg"] == 180 else fit[tid][ids]
+        for key, x in [("before", raw), ("after", physical)]:
             pts = corners @ x[:, :3, :3].transpose(0, 2, 1) + x[:, None, :3, 3]
             px = project_ds(pts.reshape(-1, 3), k)[0].reshape(uv.shape)
+            errors = np.linalg.norm(px - uv, axis=2)
+            visible = errors[np.isfinite(errors)]
             m[key] = dict(
                 mm=float(np.median(np.linalg.norm(x[:, :3, 3] - actual[:, :3, 3], axis=1)) * 1000),
                 deg=float(np.median(angle(x[:, :3, :3], actual[:, :3, :3]))),
-                px=float(np.nanmedian(np.linalg.norm(px - uv, axis=2))),
+                px=float(np.median(visible)) if visible.size else None,
             )
     pq.write_table(pa.table(quality), out / "diagnostics/quality.parquet")
     return quality
