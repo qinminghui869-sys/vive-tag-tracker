@@ -49,7 +49,7 @@ out/
 │   └── episodes_stats.jsonl           # 更新 4 张腕部相关表与 2 张点表统计
 ├── diagnostics/                       # 【仅 --with-review 生成，无需合入 L3】
 │   ├── detections.json                # AprilTag 检测缓存
-│   ├── trajectories.npz               # 自标定结果（dt、world_camera、两侧锚点/A/B/status）
+│   ├── trajectories.npz               # 自标定结果（dt、world_camera、两侧原生时间戳/A/B 及视频帧 status）
 │   ├── quality.parquet                # 左目视频逐帧质量表（仅下游需过滤 FROZEN/GAP 时按需留存）
 │   ├── metrics.json                   # 机器可读指标与回读校验结果
 │   └── frame_*.jpg                    # 关键对比抽帧
@@ -73,7 +73,7 @@ out/
 - **样本匹配规则**：更新 `action` 与 `observation.state` 时，优先选取 6 个原始分量完全一致且时间最接近的腕部样本；未匹配行直接按本行时间戳应用世界修正，并在报告中记录未匹配行数。
 - **帧级质量表（`diagnostics/quality.parquet`，`--with-review` 模式）**：与左目视频逐帧对齐，包含 `timestamp`、`tracker_time`、`left`、`right` 及两侧 `*_anchor` 布尔列。状态枚举：
   - `TAG_OBSERVED`：存在有效 AprilTag 内点观测
-  - `VIVE_PROPAGATED`：由锚点残差与 VIVE 轨迹传播估计
+  - `VIVE_PROPAGATED`：根据 VIVE 位移和插值偏移估计
   - `FROZEN`：头部或腕部连续 ≥ 100 ms 位姿完全不变
   - `GAP`：VIVE 插值间隔 > 30 ms
   - `OUT_OF_RANGE`：超出 VIVE 有效时间范围

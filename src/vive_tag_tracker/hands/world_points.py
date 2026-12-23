@@ -82,7 +82,9 @@ def world_points(
 ):
     """Interpolate Tracker poses and transform tracker-local points to OpenVR world frame."""
     times, pose_times = np.asarray(times), np.asarray(pose_times)
-    points, positions, rpy_deg = map(np.asarray, (points, positions, rpy_deg))
+    points, positions, rpy_deg = (
+        np.asarray(x, dtype=np.float64) for x in (points, positions, rpy_deg)
+    )
     if (
         times.ndim != 1
         or pose_times.ndim != 1
@@ -131,7 +133,7 @@ def world_points(
     sine = np.sin(theta)
     safe_sine = np.where(sine > 1e-8, sine, 1.0)
     spherical = (np.sin((1 - alpha) * theta) * q0 + np.sin(alpha * theta) * q1) / safe_sine
-    q = np.where(dot > 0.9995, (1 - alpha) * q0 + alpha * q1, spherical)
+    q = np.where(dot > 0.999999999, (1 - alpha) * q0 + alpha * q1, spherical)
     q = q / np.linalg.norm(q, axis=1, keepdims=True)
     position = positions[lower] + alpha * (positions[h] - positions[lower])
     result[valid] = rotate_vectors(q, points[valid]) + position[:, None, :]

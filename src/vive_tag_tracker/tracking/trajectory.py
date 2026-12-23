@@ -33,12 +33,13 @@ class ContinuousPoseStream:
         self.m[:, :3, :3] = Rotation.from_euler("xyz", v[:, 3:], degrees=True).as_matrix()
         self.m[:, :3, 3] = v[:, :3]
 
-    def sample(self, query_ts: np.ndarray) -> np.ndarray:
+    def sample(self, query_ts: np.ndarray, *, poses=None) -> np.ndarray:
         q = np.clip(np.asarray(query_ts, dtype=np.float64), self.t[0], self.t[-1])
         hi = np.clip(np.searchsorted(self.t, q), 1, len(self.t) - 1)
         lo = hi - 1
         frac = (q - self.t[lo]) / np.maximum(self.t[hi] - self.t[lo], 1e-9)
-        return blend(self.m[lo], self.m[hi], frac)
+        poses = self.m if poses is None else poses
+        return blend(poses[lo], poses[hi], frac)
 
 
 def fit_episode_trajectories(

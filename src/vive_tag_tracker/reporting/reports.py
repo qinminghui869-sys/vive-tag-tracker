@@ -28,7 +28,8 @@ def report(out, m):
         )
         for k, label in [("before", "修复前"), ("after", "修复后")]:
             a = s[k]
-            lines.append(f"{label} {a['mm']:.3f} mm，{a['deg']:.3f}°，{a['px']:.3f} px。")
+            pixel_error = "无有效投影" if a["px"] is None else f"{a['px']:.3f} px"
+            lines.append(f"{label} {a['mm']:.3f} mm，{a['deg']:.3f}°，{pixel_error}。")
         for label, segments in s["intervals_s"].items():
             lines.append(
                 label + "（视频秒） " + ("、".join(f"{a}–{b}" for a, b in segments) or "无")

@@ -129,9 +129,16 @@ def fit_and_overlay(
             video_path, intrinsics, start_frame=start_fidx, end_frame=end_fidx
         )
 
-    fitted_t, fitted_status, fit_metrics = fit_episode_trajectories(
-        img_ts, head_s, left_s, right_s, obs_by_tag
-    )
+    if camera_stream == "rectified":
+        from ..tracking.mount import solve_hands
+
+        _, fitted_t, fitted_status, fit_metrics = solve_hands(
+            img_ts, [head_s, left_s, right_s], obs_by_tag
+        )
+    else:
+        fitted_t, fitted_status, fit_metrics = fit_episode_trajectories(
+            img_ts, head_s, left_s, right_s, obs_by_tag
+        )
     pts_tag_l, ref_tag_l = transform_hand_to_tag(skel_all[:, :25, :], True, extrinsic)
     pts_tag_r, ref_tag_r = transform_hand_to_tag(skel_all[:, 25:, :], False, extrinsic)
 
