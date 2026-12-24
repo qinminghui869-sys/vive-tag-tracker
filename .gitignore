@@ -10,7 +10,7 @@
 *.csv
 
 # Python and development tools
-.venv/
+.venv*/
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -24,3 +24,15 @@ dist/
 .env
 .env.*
 .DS_Store
+
+# Site-specific batch operations, session lists and run logs
+/scripts/fetch_vive.py
+/scripts/vive_commit.py
+/scripts/vive_report.py
+/scripts/reprocess_vive.py
+/scripts/run_vive_batches.sh
+/scripts/repair_skipped_54.py
+/scripts/skipped_54.txt
+/docs/repair-skipped.md
+/tests/regression/test_merge_raw.py
+/logs/

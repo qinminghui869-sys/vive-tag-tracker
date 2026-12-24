@@ -49,7 +49,7 @@ out/
 │   └── episodes_stats.jsonl           # 更新 4 张腕部相关表与 2 张点表统计
 ├── diagnostics/                       # 【仅 --with-review 生成，无需合入 L3】
 │   ├── detections.json                # AprilTag 检测缓存
-│   ├── trajectories.npz               # 自标定结果（dt、world_camera、两侧原生时间戳/A/B 及视频帧 status）
+│   ├── trajectories.npz               # 固定外参与轨迹修正结果（dt、world_camera、两侧原生时间戳/A/B 及视频帧 status）
 │   ├── quality.parquet                # 左目视频逐帧质量表（仅下游需过滤 FROZEN/GAP 时按需留存）
 │   ├── metrics.json                   # 机器可读指标与回读校验结果
 │   └── frame_*.jpg                    # 关键对比抽帧

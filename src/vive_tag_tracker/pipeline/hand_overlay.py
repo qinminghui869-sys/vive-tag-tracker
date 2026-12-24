@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 import pyarrow.parquet as pq
 
-from ..core.config import DEFAULT_HAND_CAMERA, save_json
+from ..core.config import DEFAULT_HAND_CAMERA, rectified_camera, save_json
 from ..core.fisheye import project_ds
 from ..core.fisheye import rays_ds as rays_ds
 from ..hands.rigid import BONES as BONES
@@ -36,9 +36,14 @@ def fit_and_overlay(
     extrinsic: HandExtrinsic = HandExtrinsic(),
     ffmpeg_threads: int = 4,
     camera_stream: str = DEFAULT_HAND_CAMERA,
+    *,
+    force_flip_y: bool = False,
 ) -> dict:
     """Fit full-video 3D hands trimmed to valid VIVE duration and export RGB overlay video."""
     t0 = time.time()
+    if force_flip_y and camera_stream != "rectified":
+        raise ValueError("--flip-y requires the rectified camera")
+    mount_camera = rectified_camera() if camera_stream == "rectified" else None
     cv2.setNumThreads(2)
     root = Path(dataset_root).resolve()
     out = Path(output_dir).resolve()
@@ -133,7 +138,11 @@ def fit_and_overlay(
         from ..tracking.mount import solve_hands
 
         _, fitted_t, fitted_status, fit_metrics = solve_hands(
-            img_ts, [head_s, left_s, right_s], obs_by_tag
+            img_ts,
+            [head_s, left_s, right_s],
+            obs_by_tag,
+            force_flip_y=force_flip_y,
+            camera=mount_camera,
         )
     else:
         fitted_t, fitted_status, fit_metrics = fit_episode_trajectories(
@@ -222,6 +231,8 @@ def fit_and_overlay(
                 reverse=True,
             )
             for _, t_ct, p_c, r_c, st_s, is_l in hands_draw:
+                if st_s == "GAP":
+                    continue
                 _draw_hand(frame, t_ct, p_c, r_c, st_s, is_l, intrinsics)
 
             st_l, st_r = str(fitted_status[0][idx]), str(fitted_status[5][idx])
@@ -317,6 +328,8 @@ def fit_batch(
     workers: int = 4,
     ffmpeg_threads: int = 4,
     camera_stream: str = DEFAULT_HAND_CAMERA,
+    *,
+    force_flip_y: bool = False,
 ) -> dict:
     """Process multiple L3 episodes in parallel and write a consolidated batch_manifest.json."""
     t0 = time.time()
@@ -341,6 +354,7 @@ def fit_batch(
                 extrinsic,
                 ffmpeg_threads,
                 camera_stream,
+                force_flip_y=force_flip_y,
             ): ep_root.name
             for ep_root in roots
         }

@@ -24,10 +24,10 @@
 2. **中指掌骨定锚 + 纯 Y 轴下移**：以 $\boldsymbol{p}_{\text{ref}} = \boldsymbol{p}_{11} - d_{\text{mcp}}\,\hat{\boldsymbol{e}}_{\text{fwd}}$ 为锚点，直接平移至 Tag 坐标系正下方 $[0,\,-\Delta y,\,0]^\top$（纯刚体变换，所有骨长严格保持原值）：
    $$\boldsymbol{p}_{k,\text{tag}} = R_{\text{palm}}(\boldsymbol{p}_k - \boldsymbol{p}_{\text{ref}}) + \begin{bmatrix}0 \\ -\Delta y \\ 0\end{bmatrix}$$
 
-## 2. 闭环 VIVE 轨迹自标定与整段传播
+## 2. VIVE 姿态对齐与整段传播
 
 1. **严格对齐 VIVE 有效时长**：取 `head_pose`、`left_wrist_pose`、`right_wrist_pose` 三路有限值时间戳的交集 $[t_{\min}, t_{\max}]$，自动裁去首尾无有效 VIVE 数据的越界视频帧，避免断流惯性外推漂移。
-2. **轨迹估计** 默认去畸变左目与 `repair` 共用[位移增量修复](architecture.md#delta)。原始鱼眼模式保留时间偏置估计和刚体残差插值。
+2. **轨迹估计** 默认去畸变左目与 `repair` 共用[固定外参与位移增量修复](architecture.md#delta)。腕部 VIVE 到标签的 31.5 mm 偏移独立于手掌模型。双腕反贴时传入 `--flip-y`，仅适用于去畸变模式。原始鱼眼模式保留时间偏置估计和刚体残差插值。
 
 ## 3. 输出文件说明
 

@@ -4,6 +4,8 @@
 
 | 现象 / 状态码 | 原因说明 | 建议处理方式 |
 | --- | --- | --- |
+| `Camera calibration missing` | 未找到左目外参文件 | 检查 `VIVE_CAMERA_CONFIG` 或工作目录下的 `configs/local.camera.json` |
+| `sparse_anchors` | 单腕仅有 1 至 9 个有效锚点 | 复核长遮挡和首尾轨迹 |
 | `UNANCHORED` 或可用观测过少 | 单侧整段缺少有效 AprilTag 锚点 | 检查标签 ID（左 `0` / 右 `5`）、贴装平整度、双球/去畸变相机内参及严重遮挡；批处理单条报错详情见输出根目录 `summary.json` |
 | `FROZEN` | 头部或对应腕部 VIVE 连续 ≥ 100 ms 位姿完全相同 | 画面保留估计并标注 `FROZEN`，不代表真实静止运动，训练过滤时请结合 `diagnostics/quality.parquet` |
 | `GAP` | VIVE 采样插值间隔超过 30 ms | 检查原始 VIVE 丢帧或无线干扰；对应时间段在 `report.md` 列出视频秒区间 |

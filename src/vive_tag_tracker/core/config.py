@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -44,6 +45,18 @@ def transform(value, name="transform"):
     ):
         raise ValueError(f"{name}: not a proper rigid transform")
     return matrix
+
+
+def rectified_camera():
+    """Load the rectified left optical frame in head tracker coordinates (metres)."""
+    path = Path(os.environ.get("VIVE_CAMERA_CONFIG", "configs/local.camera.json")).expanduser()
+    if not path.is_file():
+        raise ValueError(f"Camera calibration missing: {path}. Set VIVE_CAMERA_CONFIG.")
+    key = "T_head_rectified_camera"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict) or data.get(key) is None:
+        raise ValueError(f"{path}: missing {key}")
+    return transform(data[key], key)
 
 
 def template():

@@ -86,7 +86,15 @@ def fit_episode_trajectories(
         )
         return np.hstack((pos_err, rot_err)).ravel()
 
-    res = least_squares(residuals, np.zeros(19), loss="soft_l1", f_scale=0.015, max_nfev=300)
+    limits = np.r_[np.full(18, np.inf), 0.12]
+    res = least_squares(
+        residuals,
+        np.zeros(19),
+        bounds=(-limits, limits),
+        loss="soft_l1",
+        f_scale=0.015,
+        max_nfev=300,
+    )
     t_cam_head = _se3_from_vec(res.x[0:6])
     t_head_cam = np.linalg.inv(t_cam_head)
     b_map = {

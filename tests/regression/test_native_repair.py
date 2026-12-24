@@ -66,7 +66,7 @@ def test_tag_landmarks_equal_fitted_25_at_skeleton_timestamp(side):
     np.testing.assert_allclose(pts[1], tag[1, NODES] @ b[:3, :3].T + b[:3, 3], atol=1e-10)
 
 
-def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatch):
+def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatch, camera_mount):
     import json
 
     import pyarrow as pa
@@ -117,6 +117,8 @@ def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatc
         skel[f"node{h + 20:02d}_x"] += 0.04
     pq.write_table(pa.table({**base, **skel}), ep / "observation.hand_skeleton.parquet")
 
+    flip = False
+
     def fake_obs(_root, path=None):
         assert path is None
         obs = {0: {}, 5: {}}
@@ -124,13 +126,14 @@ def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatc
             for tid, sx in ((0, 0.1 + 0.1 * i / (n - 1)), (5, -0.2 + 0.1 * i / (n - 1))):
                 t_cam_tag = np.eye(4)
                 t_cam_tag[:3, 3] = [sx, 0.0, 0.5]
-                obs[tid][i] = t_cam_tag
+                obs[tid][i] = t_cam_tag @ np.diag([-1, 1, -1, 1]) if flip else t_cam_tag
         return obs, {}
 
     monkeypatch.setattr("vive_tag_tracker.pipeline.repair.observations", fake_obs)
 
     out = tmp_path / "exported"
     result = process(session, out)
+    assert result["T_head_rectified_camera"] == camera_mount.tolist()
     assert result["export_only"] is True
     assert max(result["checks"]["max_coordinate_error_m"].values()) < 2e-6
     assert len(list((out / EP).glob("*.parquet"))) == 6
@@ -142,9 +145,14 @@ def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatc
 
     with pytest.raises(FileExistsError):
         process(session, out)
+    marker = out / "diagnostics/metrics.json"
+    marker.parent.mkdir()
+    marker.write_text("{}")
     assert process(session, out, overwrite=True)["export_only"] is True
+    assert not marker.exists()
 
-    # A forced flip changes hand geometry, not the VIVE corrections or side assignment.
+    # Equivalent physical observations must yield identical normalized exports.
+    flip = True
     (session / "meta/episodes_stats.jsonl").unlink()
     forced = tmp_path / "forced"
     m = process(session, forced, force_flip_y=True)
@@ -158,7 +166,7 @@ def test_repair_export_only_writes_only_six_tables_and_meta(tmp_path, monkeypatc
         )
     for path in (out / EP).glob("*.parquet"):
         same = pq.read_table(path).equals(pq.read_table(forced / EP / path.name))
-        assert same == ("_points" not in path.name)
+        assert same
 
 
 def test_repair_camera_uses_rectified_video_and_pinhole_intrinsics(tmp_path):

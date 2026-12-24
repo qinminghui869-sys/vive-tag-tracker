@@ -4,6 +4,7 @@ import json
 
 import numpy as np
 
+from ..core.config import rectified_camera, save_json
 from ..data.repair import SIDES, rebuild, stream
 from ..tracking.cache import observations, timestamps
 from ..tracking.delta import ALGORITHM
@@ -15,11 +16,14 @@ def _mapping(force_flip_y):
 
 
 def solve(root, out, export_only=True, *, force_flip_y=False):
+    camera = rectified_camera()
     diag = out / "diagnostics"
     obs, quads = observations(root, None if export_only else diag / "detections.json")
     ts = timestamps(root)
     streams = [stream(root, k) for k in ("head", "left_wrist", "right_wrist")]
-    sol, fit, status, metrics = solve_hands(ts, streams, obs, force_flip_y=force_flip_y)
+    sol, fit, status, metrics = solve_hands(
+        ts, streams, obs, force_flip_y=force_flip_y, camera=camera
+    )
     metrics["point_mapping"] = _mapping(force_flip_y)
     if not export_only:
         arrays = dict(
@@ -41,10 +45,11 @@ def solve(root, out, export_only=True, *, force_flip_y=False):
     doc = json.loads(meta.read_text())
     doc["vive_repair"] = {
         "algorithm": metrics["algorithm"],
+        "T_head_rectified_camera": metrics["T_head_rectified_camera"],
         "mapping": metrics["point_mapping"],
         "sides": metrics["sides"],
     }
-    meta.write_text(json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False))
+    save_json(meta, doc)
     return ts, streams, sol, fit, status, metrics, obs, quads
 
 
@@ -84,6 +89,8 @@ def process(root, out, overwrite=False, export_only=True, *, force_flip_y=False)
         _, _, sol, _, _, result, _, _ = solve(
             root, out, export_only=True, force_flip_y=force_flip_y
         )
+        # A new export invalidates any earlier review in this directory.
+        (out / "diagnostics/metrics.json").unlink(missing_ok=True)
         result["export_only"] = True
         result["checks"] = check(root, out, solution=sol, check_videos=False)
         return result
@@ -113,8 +120,10 @@ def process(root, out, overwrite=False, export_only=True, *, force_flip_y=False)
     )
     if marker.exists() and complete and not overwrite:
         result = json.loads(marker.read_text())
-        if result.get("algorithm") != ALGORITHM or result.get("point_mapping") != _mapping(
-            force_flip_y
+        if (
+            result.get("algorithm") != ALGORITHM
+            or result.get("point_mapping") != _mapping(force_flip_y)
+            or result.get("T_head_rectified_camera") != rectified_camera().tolist()
         ):
             raise ValueError("Outdated repair cache. Use a fresh output or --overwrite.")
     else:
@@ -125,7 +134,7 @@ def process(root, out, overwrite=False, export_only=True, *, force_flip_y=False)
     return result
 
 
-def batch(root, out, workers, overwrite, export_only=True):
+def batch(root, out, workers, overwrite, export_only=True, *, force_flip_y=False):
     from concurrent.futures import ProcessPoolExecutor
 
     from ..reporting.reports import summary
@@ -143,7 +152,12 @@ def batch(root, out, workers, overwrite, export_only=True):
     with ProcessPoolExecutor(max_workers=workers) as pool:
         jobs = {
             r.name: pool.submit(
-                process, r.resolve(), (out / r.name).resolve(), overwrite, export_only
+                process,
+                r.resolve(),
+                (out / r.name).resolve(),
+                overwrite,
+                export_only,
+                force_flip_y=force_flip_y,
             )
             for r in roots
         }

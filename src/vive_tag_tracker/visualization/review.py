@@ -1,4 +1,4 @@
-"""Synchronized raw fisheye review of rigid fits and exported world coordinates."""
+"""Synchronized rectified left review of rigid fits and exported world coordinates."""
 
 import subprocess
 
@@ -69,6 +69,8 @@ def render(root, out, ts, sol, fit, quality):
             & np.isfinite(diff)
             & ~np.isin(quality[side], ["OUT_OF_RANGE", "GAP"])[:, None]
         )
+        if not ok.any():
+            raise ValueError(f"{side}: no comparable projected points")
         differences[side] = dict(
             zip(("median", "p95"), np.percentile(diff[ok], [50, 95]), strict=True)
         )
@@ -123,7 +125,16 @@ def render(root, out, ts, sol, fit, quality):
                 for j, title in enumerate(("MANUS 25 | Tag", "Tag 21 | Parquet")):
                     im = pair[:, j * w : (j + 1) * w]
                     cv2.rectangle(im, (0, 0), (w, 54), (25, 25, 25), -1)
-                    cv2.putText(im, f"{title}   #{i}", (15, 37), 0, 1, (250, 250, 250), 2, 16)
+                    cv2.putText(
+                        im,
+                        f"{title}   #{i}",
+                        (15, 37),
+                        0,
+                        1,
+                        (250, 250, 250),
+                        2,
+                        16,
+                    )
                     for hand, side in enumerate(SIDES):
                         color = ((60, 245, 150), (50, 165, 255))[hand]
                         status = quality[side][i]

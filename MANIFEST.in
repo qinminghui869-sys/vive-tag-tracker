@@ -6,3 +6,4 @@ recursive-include configs *.example.json
 recursive-include assets/labels *.pdf *.png *.json
 recursive-include src/vive_tag_tracker/fonts *
 recursive-include ci *.yml
+exclude docs/repair-skipped.md tests/regression/test_merge_raw.py

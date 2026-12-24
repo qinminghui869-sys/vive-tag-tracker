@@ -1,39 +1,29 @@
 """Normalize a single camera's physical tag frames without changing wrist corrections."""
 
 import numpy as np
-from scipy.spatial.transform import Rotation
 
+from ..core.config import rectified_camera
 from .delta import HANDS, fit_delta
 
+TAG_Y_M = 0.0315
 FLIP = np.diag([-1.0, 1.0, -1.0, 1.0])
 
 
-def direction(rotation):
-    """Installation convention B ≈ I. Reject ambiguous orientations instead of flipping IDs."""
-    distances = [
-        float(np.rad2deg(Rotation.from_matrix(rotation @ c[:3, :3]).magnitude()))
-        for c in (np.eye(4), FLIP)
-    ]
-    return (0 if distances[0] <= 35 else 180 if distances[1] <= 35 else None), distances
-
-
-def solve_hands(ts, streams, obs, *, force_flip_y=False):
-    sol = {}
-    fit, status, metrics = fit_delta(ts, *streams, obs, solution=sol)
+def solve_hands(ts, streams, obs, *, force_flip_y=False, camera=None):
+    if camera is None:
+        camera = rectified_camera()
+    physical = FLIP.copy() if force_flip_y else np.eye(4)
+    physical[1, 3] = TAG_Y_M
+    sol, fit, status, metrics = fit_delta(ts, *streams, obs, camera=camera, wrist_tag=physical)
     for side, tid in HANDS:
-        if side not in sol:
-            raise ValueError(f"{side}: UNANCHORED")
         t, a, b = sol[side]
-        detected, _ = direction(b[:3, :3])
-        deg = 180 if force_flip_y else detected
-        if deg == 180:
+        if force_flip_y:
             sol[side] = (t, a, b @ FLIP)
             fit[tid] = fit[tid] @ FLIP
         metrics["sides"][side].update(
             B_physical=b.tolist(),
             B_wrist_tag=sol[side][2].tolist(),
-            detected_mount_y_deg=detected,
-            mount_y_deg=deg,
+            mount_y_deg=180 if force_flip_y else 0,
         )
     metrics["camera_stream"] = "rectified"
     return sol, fit, status, metrics

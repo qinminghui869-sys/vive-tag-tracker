@@ -11,7 +11,7 @@ flowchart TB
   CLI["cli<br/>命令行解析与分发"] --> PIPE["pipeline<br/>端到端业务编排"]
   CLI --> VIS
 
-  PIPE --> TRK["tracking<br/>标签检测 / 自标定 / 轨迹传播"]
+  PIPE --> TRK["tracking<br/>标签检测 / 姿态对齐 / 轨迹传播"]
   PIPE --> DATA["data<br/>L3 Parquet 读写与修复导出"]
   PIPE --> VIS["visualization<br/>视频渲染与标签打印"]
   PIPE --> REP["reporting<br/>质量诊断 / 回读校验 / 报告"]
@@ -33,7 +33,7 @@ flowchart TB
 | --- | --- | --- |
 | `cli` | `__init__.py` | `vive-tag` CLI 参数解析、子命令路由与统一错误退出码（成功 `0`，预期异常 `2`） |
 | `pipeline` | `repair.py`, `hand_overlay.py` | 高层流程编排：单条/批量原生修复（`repair`）、全视频 3D 人手贴合（`fit-hands`） |
-| `tracking` | `detection.py`, `fisheye.py`, `cache.py`, `delta.py`, `mount.py`, `trajectory.py` | AprilTag 36h11 检测与 IPPE 求解、去畸变/双球视频观测缓存、外参标定与位移增量传播 |
+| `tracking` | `detection.py`, `fisheye.py`, `cache.py`, `delta.py`, `mount.py`, `trajectory.py` | AprilTag 36h11 检测与 IPPE 求解、去畸变/双球视频观测缓存、外参对齐与位移增量传播 |
 | `data` | `dataset.py`, `parquet.py`, `repair.py` | 去畸变相机参数与帧时间读取、Parquet 列替换/统计更新/回读校验、原生采样率六表修复导出 |
 | `hands` | `rigid.py`, `world_points.py` | MANUS 25 节点手掌正交基刚体对齐（90/35 mm 通用外参）、21 关节点世界坐标生成 |
 | `visualization` | `overlay.py`, `review.py`, `labels.py` | 25 点骨架叠加、左 25 点 / 右 21 点对比验收视频、50 × 40 mm 标签 PDF/PNG 生成 |
@@ -49,7 +49,7 @@ flowchart TB
 ```mermaid
 flowchart LR
   A["左目去畸变视频<br/>(headband_left_rgb_rectified)"] --> B["tracking.cache<br/>检测 ID 0/5 并可选缓存"]
-  B --> C["tracking.delta<br/>标定与位移增量传播"]
+  B --> C["tracking.delta<br/>对齐与位移增量传播"]
   C --> D["data.repair<br/>原生采样率更新 6 表与 meta"]
   C --> E["reporting.quality<br/>帧级质量诊断（--with-review）"]
   D --> F["visualization.review<br/>同步渲染对比视频（--with-review）"]
@@ -65,19 +65,22 @@ flowchart LR
 5. **批处理容错**：`repair-batch` 并行执行单条修复；传入 `--with-review` 时汇总至根目录 `summary.csv`、`summary.json` 与 `report.md`，任一失败均返回非零退出码。
 
 <a id="delta"></a>
-#### 位移增量修复（`delta_v1`）
+#### 位移增量修复（`fixed_mount_v2`）
 
-沿用输入时间戳（`dt=0`）。每侧至少需要 10 帧 Tag 观测。以鲁棒最小二乘联合估计头部相机外参、双腕安装外参及各自的坐标原点偏差。姿态只应用每侧固定的旋转对齐，避免旋转放大位置偏差。
+时间偏移固定为零。记 `T_A_B` 为从 B 到 A 的变换。[配置加载器](../src/vive_tag_tracker/core/config.py) 从本地 JSON 读取 `T_head_rectified_camera`，校验矩阵形状、有限值、正交性和旋转方向。该变换已包含去畸变旋转。该矩阵对应当前头戴安装方式，更换设备后需复核。
+
+- `T_wrist_tag` 的平移为 (0, 0.0315, 0) m。正贴旋转为单位阵，反贴绕局部 Y 轴转 180°。反贴由清单或 `--flip-y` 指定。输出记录物理安装矩阵 `B_physical`，手部重建使用归一化后的 `B_wrist_tag`。MANUS 的 90/35 mm 参数独立。
+- 可见时按 `T_world_head @ T_head_rectified_camera @ T_camera_tag @ inv(T_wrist_tag)` 得到腕部视觉位姿。每条记录每腕计算视觉旋转与 VIVE 旋转之差 `R_visual @ R_vive.T`，逐元素取中值后用 SVD 投影至 SO(3)。该旋转左乘原始姿态，位置单独补偿。
 
 1. 若连续至少 100 ms 的腕部位姿完全相同，且随后恢复更新，则从重复段起点到末尾后约 45 ms 做位置线性插值和姿态 SLERP。未恢复的尾段保持原样。
 2. 每个可见时刻计算偏移 $d_i=p_{Tag}(t_i)-p_{VIVE}(t_i)$，其中 $p_{Tag}$ 是从标签换算的腕部世界位置。剔除与偏移中值相距超过 120 mm 的观测，剩余偏移按轴做三点中值滤波。无可用锚点时返回 `UNANCHORED`。
 3. 在腕部原始时间戳上计算 $p(t)=p_{VIVE}(t)+\operatorname{lerp}(d_i,d_{i+1},u)$，其中 $u=(t-t_i)/(t_{i+1}-t_i)$。首尾使用最近偏移，单锚点使用常量偏移。
 
-长时间遮挡仍依赖 VIVE。插值不能还原冻结期间的真实动作，建议结合 `freeze_intervals_s` 和验收视频复核。
+有效锚点少于 10 个时记录 `sparse_anchors=true`。长时间遮挡仍依赖 VIVE。插值不能还原冻结期间的真实动作，建议结合 `freeze_intervals_s` 和验收视频复核。
 
 ### 2.2 全视频 3D 人手贴合（`fit-hands` / `fit-hands-batch`）
 
-- 支持 `--camera-stream fisheye`（默认 `ds` 双球模型）与 `rectified`（去畸变针孔模型）。
+- 默认使用 `rectified` 去畸变针孔模型，传入 `--camera-stream fisheye` 使用双球模型。
 - 取 `head_pose`、`left_wrist_pose`、`right_wrist_pose` 三路有限值时间交集裁剪首尾越界帧，避免断流外推漂移。
 - 去畸变视频复用 `tracking.delta`，鱼眼视频沿用 `tracking.trajectory`，通过 `hands.rigid` 1:1 保留 MANUS 原始骨长贴合，导出 `hand_overlay_rgb.mp4`、`fitted_hand_trajectories.npz` 与 `summary.json`。
 
